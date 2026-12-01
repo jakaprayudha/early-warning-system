@@ -635,11 +635,26 @@ if (locationMap) {
         TURUN: '▼ Turun',
         STABIL: '■ Stabil'
     };
+    const trendClasses = {
+        NAIK: 'trend-rising',
+        TURUN: 'trend-falling',
+        STABIL: 'trend-steady'
+    };
     const labels = {
         normal: 'Normal',
         watch: 'Waspada',
         alert: 'Siaga',
         warning: 'Awas'
+    };
+    const makeScaleItem = (dotClass, text) => {
+        const span = document.createElement('span');
+        if (dotClass) {
+            const dot = document.createElement('i');
+            dot.className = dotClass;
+            span.appendChild(dot);
+        }
+        span.appendChild(document.createTextNode(text));
+        return span;
     };
     const set = (card, field, value) => {
         const el = card.querySelector(`[data-field="${field}"]`);
@@ -720,7 +735,12 @@ if (locationMap) {
                 set(card, 'level_cm', fmt(cm));
                 set(card, 'distance', fmt(row.sensor_distance_cm));
                 set(card, 'change', fmt(row.change_1h_cm));
-                set(card, 'trend', trendLabels[row.trend] || '—');
+                const trendEl = card.querySelector('[data-field="trend"]');
+                if (trendEl) {
+                    trendEl.textContent = trendLabels[row.trend] || '—';
+                    trendEl.className = 'river-trend' +
+                        (trendClasses[row.trend] ? ` ${trendClasses[row.trend]}` : '');
+                }
                 set(
                     card,
                     'time',
@@ -732,25 +752,121 @@ if (locationMap) {
                 if (badge) {
                     badge.textContent = label;
                     badge.className = 'weather-level' +
-                        (level ? ` river-${level}` : '');
+                        (level
+                            ? ` river-${level}`
+                            : label === 'DATA TERLAMBAT'
+                                ? ' river-stale'
+                                : ' river-missing');
                 }
-                const top = Math.max(
-                    300,
-                    ...Object.values(rules).map(
-                        t => num(t.value) ?? 0
-                    )
-                ) * 1.25;
-                const pct = cm === null
+                const validRules = rulesValid(rules);
+                const wVal = validRules ? num(rules.watch?.value) : null;
+                const aVal = validRules ? num(rules.alert?.value) : null;
+                const dVal = validRules ? num(rules.warning?.value) : null;
+                const top = validRules
+                    ? dVal * 1.25
+                    : Math.max(300, cm ?? 0) * 1.25;
+                const exactPct = cm === null || top <= 0
                     ? 0
-                    : Math.max(
-                        0,
-                        Math.min(100, Math.round(cm / top * 20) * 5)
-                    );
+                    : Math.max(0, Math.min(100, Number((cm / top * 100).toFixed(1))));
+                const pct = Math.max(0, Math.min(100, Math.round(exactPct / 5) * 5));
+
+                let gaugeLevel = '';
+                let isStaleGauge = false;
+                if (cm !== null) {
+                    if (level) {
+                        gaugeLevel = level;
+                    } else if (validRules) {
+                        gaugeLevel = levelOf(cm, rules) || 'normal';
+                        isStaleGauge = !fresh;
+                    } else {
+                        gaugeLevel = 'unknown';
+                        isStaleGauge = !fresh;
+                    }
+                }
+
                 const gauge = card.querySelector('[data-field="gauge"]');
                 if (gauge) {
                     gauge.className = 'river-fill' +
-                        (level ? ` river-${level}` : '') +
+                        (gaugeLevel ? ` river-${gaugeLevel}` : '') +
+                        (isStaleGauge ? ' is-stale' : '') +
                         ` bar-w-${pct}`;
+                    gauge.style.width = `${exactPct}%`;
+                }
+
+                const track = card.querySelector('[data-field="gauge_track"]');
+                if (track) {
+                    track.querySelectorAll('.river-tick').forEach(el => el.remove());
+                    if (validRules) {
+                        const wPct = Number((wVal / top * 100).toFixed(1));
+                        const aPct = Number((aVal / top * 100).toFixed(1));
+                        const dPct = Number((dVal / top * 100).toFixed(1));
+                        track.style.background = `linear-gradient(90deg, rgba(47,168,122,0.16) 0% ${wPct}%, rgba(234,179,8,0.20) ${wPct}% ${aPct}%, rgba(249,115,22,0.20) ${aPct}% ${dPct}%, rgba(220,38,38,0.20) ${dPct}% 100%)`;
+                        [
+                            ['tick-watch', wPct, `Waspada ${fmt(wVal)} cm`],
+                            ['tick-alert', aPct, `Siaga ${fmt(aVal)} cm`],
+                            ['tick-warning', dPct, `Awas ${fmt(dVal)} cm`]
+                        ].forEach(([cls, pos, title]) => {
+                            const tick = document.createElement('span');
+                            tick.className = `river-tick ${cls}`;
+                            tick.style.left = `${pos}%`;
+                            tick.title = title;
+                            track.appendChild(tick);
+                        });
+                    } else {
+                        track.style.background = '';
+                    }
+                }
+
+                let zoneLabel = 'Belum ada data';
+                let hintLabel = 'Menunggu pembacaan sensor hari ini';
+                if (cm !== null) {
+                    if (!fresh) {
+                        zoneLabel = gaugeLevel && labels[gaugeLevel]
+                            ? `Data terakhir: ${labels[gaugeLevel]}`
+                            : 'Data terakhir';
+                        hintLabel = 'Pembaruan terlambat (> 15 menit)';
+                    } else if (!validRules) {
+                        zoneLabel = 'Ambang belum diatur';
+                        hintLabel = 'Lengkapi ambang Waspada/Siaga/Awas';
+                    } else {
+                        zoneLabel = `Zona ${labels[gaugeLevel] || 'Normal'}`;
+                        if (gaugeLevel === 'normal') {
+                            hintLabel = `${fmt(Math.max(0, wVal - cm))} cm ke Waspada`;
+                        } else if (gaugeLevel === 'watch') {
+                            hintLabel = `${fmt(Math.max(0, aVal - cm))} cm ke Siaga`;
+                        } else if (gaugeLevel === 'alert') {
+                            hintLabel = `${fmt(Math.max(0, dVal - cm))} cm ke Awas`;
+                        } else {
+                            hintLabel = `Melewati Awas (+${fmt(Math.max(0, cm - dVal))} cm)`;
+                        }
+                    }
+                } else if (!validRules) {
+                    hintLabel = 'Ambang batas belum diatur';
+                }
+
+                const zoneEl = card.querySelector('[data-field="gauge_zone"]');
+                if (zoneEl) {
+                    zoneEl.textContent = zoneLabel;
+                    zoneEl.className = 'river-gauge-zone' +
+                        (gaugeLevel ? ` is-${gaugeLevel}` : '');
+                }
+                set(card, 'gauge_hint', hintLabel);
+
+                const scaleEl = card.querySelector('[data-field="gauge_scale"]');
+                if (scaleEl) {
+                    if (validRules) {
+                        scaleEl.replaceChildren(
+                            makeScaleItem('dot-normal', `Normal <${fmt(wVal)}`),
+                            makeScaleItem('dot-watch', `Waspada ${fmt(wVal)}`),
+                            makeScaleItem('dot-alert', `Siaga ${fmt(aVal)}`),
+                            makeScaleItem('dot-warning', `Awas ${fmt(dVal)} cm`)
+                        );
+                    } else {
+                        const empty = document.createElement('span');
+                        empty.className = 'river-scale-empty';
+                        empty.textContent = 'Ambang Waspada, Siaga & Awas belum diatur';
+                        scaleEl.replaceChildren(empty);
+                    }
                 }
             }
             stat('alerting', String(alerting));
@@ -1985,6 +2101,12 @@ if (locationMap) {
     }
 
     const source = page.querySelector('[data-monitor-source]');
+    const deviceStatusEl = page.querySelector('[data-device-status]');
+    const sirenSelect = page.querySelector('[data-siren-select]');
+    const sirenFeedback = page.querySelector('[data-siren-feedback]');
+    const stationCode = page.dataset.stationCode || '';
+    const sirenUrl = page.dataset.sirenUrl || '';
+    const csrfToken = page.dataset.csrfToken || '';
     const badge = page.querySelector('[data-monitor-level]');
     const tbody = page.querySelector('[data-monitor-rows]');
     const count = page.querySelector('[data-monitor-count]');
@@ -2029,6 +2151,7 @@ if (locationMap) {
     let fresh = false;
     let raf = null;
     let lastFrame = 0;
+    let deviceAlertLevel = '';
 
     const reducedMotion =
         window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
@@ -2074,6 +2197,122 @@ if (locationMap) {
         source.className = `weather-source ${kind}`;
         source.textContent = text;
     }
+
+    function syncSirenSelectState(cmd) {
+        if (!sirenSelect) return;
+        const mapState = {
+            HIDUPKAN_SIRINE: 'on',
+            MATIKAN_SIRINE: 'off',
+            MODE_OTOMATIS: 'auto'
+        };
+        if (mapState[cmd]) {
+            sirenSelect.value = cmd;
+            sirenSelect.dataset.sirenState = mapState[cmd];
+        }
+    }
+
+    function applyRiverStatusTheme(level) {
+        const theme = labels[level] ? level : deviceAlertLevel;
+        if (theme && labels[theme]) {
+            document.body.dataset.riverStatus = theme;
+        } else {
+            delete document.body.dataset.riverStatus;
+        }
+    }
+
+    function renderDeviceStatus(status) {
+        const beLevelMap = {
+            NORMAL: 'normal',
+            WASPADA: 'watch',
+            SIAGA: 'alert',
+            AWAS: 'warning'
+        };
+        deviceAlertLevel = beLevelMap[String(status?.alert_level || '').toUpperCase()] || '';
+
+        if (status && sirenSelect && !sirenSelect.disabled) {
+            const mode = String(status.remote_mode || status.sirine_mode || '').toUpperCase();
+            if (mode.includes('MANUAL_ON') || mode === 'ON') {
+                syncSirenSelectState('HIDUPKAN_SIRINE');
+            } else if (mode.includes('MANUAL_OFF') || mode === 'OFF') {
+                syncSirenSelectState('MATIKAN_SIRINE');
+            } else if (mode.includes('AUTO') || mode.includes('OTOMATIS')) {
+                syncSirenSelectState('MODE_OTOMATIS');
+            }
+        }
+
+        if (!deviceStatusEl) return;
+
+        const labelEl = deviceStatusEl.querySelector('span');
+        if (!status || status.online === null || status.online === undefined) {
+            deviceStatusEl.className = 'weather-source';
+            if (labelEl) labelEl.textContent = 'Alat: Belum ada status';
+            return;
+        }
+
+        if (status.online === true) {
+            deviceStatusEl.className = 'weather-source live';
+            const sirenText = status.sirine_on === true
+                ? ' · Sirine NYALA'
+                : status.sirine_on === false
+                    ? ' · Sirine MATI'
+                    : '';
+            if (labelEl) labelEl.textContent = `Alat: Online${sirenText}`;
+            return;
+        }
+
+        deviceStatusEl.className = 'weather-source error';
+        const lwtText = status.lwt ? ' (LWT)' : '';
+        if (labelEl) labelEl.textContent = `Alat: Offline${lwtText}`;
+    }
+
+    async function sendSirenCommand(command) {
+        if (!sirenUrl || !stationCode || !command) return;
+
+        if (sirenSelect) sirenSelect.disabled = true;
+        if (sirenFeedback) {
+            sirenFeedback.className = 'siren-feedback';
+            sirenFeedback.textContent = 'Mengirim perintah…';
+        }
+
+        try {
+            const response = await fetch(sirenUrl, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Accept: 'application/json',
+                    'X-CSRF-Token': csrfToken
+                },
+                body: JSON.stringify({
+                    code: stationCode,
+                    command,
+                    csrf_token: csrfToken
+                })
+            });
+            const json = await response.json().catch(() => null);
+            if (!response.ok || !json?.success) {
+                throw new Error(json?.message || `HTTP ${response.status}`);
+            }
+            syncSirenSelectState(command);
+            if (sirenFeedback) {
+                sirenFeedback.className = 'siren-feedback is-ok';
+                sirenFeedback.textContent = json.message || 'Perintah sirine terkirim.';
+            }
+            setTimeout(() => { refresh(); }, 1200);
+        } catch (err) {
+            if (sirenFeedback) {
+                sirenFeedback.className = 'siren-feedback is-error';
+                sirenFeedback.textContent = err?.message || 'Gagal mengirim perintah sirine.';
+            }
+        } finally {
+            if (sirenSelect) sirenSelect.disabled = false;
+        }
+    }
+
+    sirenSelect?.addEventListener('change', () => {
+        const cmd = sirenSelect.value || '';
+        sendSirenCommand(cmd);
+    });
 
     // Normalisasi data sungai ke sentimeter.
     function normalize(r) {
@@ -2287,16 +2526,41 @@ if (locationMap) {
         });
 
         // Garis ambang jika tersedia.
+        const thresholdNames = {
+            watch: 'Waspada',
+            alert: 'Siaga',
+            warning: 'Awas'
+        };
         for (const [sev, rule] of lines) {
+            const ly = y(rule.value);
+            const lineColor = colors[sev] || '#999';
+            const tagText = `${thresholdNames[sev] || labels[sev] || sev} · ${fmt(rule.value)} cm`;
+
             ctx.save();
             ctx.setLineDash([5, 4]);
-
-            ctx.strokeStyle = colors[sev] || '#999';
-
+            ctx.strokeStyle = lineColor;
             ctx.beginPath();
-            ctx.moveTo(left, y(rule.value));
-            ctx.lineTo(width - right, y(rule.value));
+            ctx.moveTo(left, ly);
+            ctx.lineTo(width - right, ly);
             ctx.stroke();
+
+            ctx.setLineDash([]);
+            ctx.font = '700 10px system-ui, sans-serif';
+            const textW = ctx.measureText(tagText).width;
+            const pillW = textW + 12;
+            const pillH = 16;
+            const pillX = left + 8;
+            const pillY = Math.max(top, ly - pillH - 2);
+
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+            ctx.beginPath();
+            ctx.roundRect(pillX, pillY, pillW, pillH, 4);
+            ctx.fill();
+
+            ctx.fillStyle = lineColor;
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(tagText, pillX + 6, pillY + pillH / 2);
 
             ctx.restore();
         }
@@ -2607,6 +2871,7 @@ if (locationMap) {
             age >= -60000 &&
             age <= 15 * 60000;
         const level = levelOf(last.water_level_cm);
+        applyRiverStatusTheme(level);
         if (badge) {
             badge.textContent =
                 last.water_level_cm === null
@@ -2679,6 +2944,7 @@ if (locationMap) {
             if (dateLabel) {
                 dateLabel.textContent = feed.date || '—';
             }
+            renderDeviceStatus(feed.device_status ?? null);
             render();
         } catch (err) {
             console.error('[RIVER FEED]', err);

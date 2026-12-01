@@ -61,6 +61,7 @@ $allowedPages = [
     'map',
     'map-feed',
     'api-river-feed',
+    'api-river-siren',
     'river-monitor',
     'api-tide-feed',
     'tide-monitor',
@@ -206,6 +207,19 @@ if ($page === 'api-river-feed') {
         exit('{"error":"forbidden"}');
     }
     handle_river_feed($user);
+}
+if ($page === 'api-river-siren') {
+    if ($user === null) {
+        http_response_code(401);
+        header('Content-Type: application/json; charset=utf-8');
+        exit('{"success":false,"error":"unauthorized","message":"Sesi berakhir, silakan login ulang."}');
+    }
+    if (!user_can_view_ews($user, 'river')) {
+        http_response_code(403);
+        header('Content-Type: application/json; charset=utf-8');
+        exit('{"success":false,"error":"forbidden","message":"Akses EWS sungai ditolak."}');
+    }
+    handle_river_siren($user);
 }
 if ($page === 'sensor-detail' || $page === 'sensor-label' || $page === 'sensor-export') {
     if ($user === null) {
@@ -570,6 +584,11 @@ if ($page === 'dashboard'
                 throw new InvalidArgumentException('Tindakan tidak dikenal.');
             }
         } else {
+            if ($action === 'save_river_device_config') {
+                $msg = save_river_device_config($user, $_POST, $reason);
+                flash('message', $msg);
+                redirect_to('/?page=dashboard&section=' . $section . '#river-device-' . rawurlencode(post_value('code')));
+            }
             $thresholdId = (int) filter_var(post_value('threshold_id'), FILTER_VALIDATE_INT);
             if (in_array($action, ['create_threshold', 'update_threshold'], true)) {
                 $data = parse_threshold_input($_POST);

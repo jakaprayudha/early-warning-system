@@ -171,113 +171,100 @@ function render_threshold_state_form(string $action, int $id, string $label, str
     <?php
 }
 
+function render_river_device_configs(array $user, string $csrf, string $action): void
+{
+    if (!function_exists('river_stations')) {
+        return;
+    }
+    $riverStations = river_stations($user);
+    if ($riverStations === []) {
+        return;
+    }
+    $fmtCm = static fn(mixed $mm): string => is_numeric($mm)
+        ? number_format((float) $mm / 10, 1, ',', '.') . ' cm'
+        : '—';
+    ?>
+    <section class="hazard-types-section river-config-section">
+        <div class="section-heading">
+            <div>
+                <p class="eyebrow">KONFIGURASI PER ALAT · BE &amp; ESP32</p>
+                <h2>Ambang EWS Sungai <span><?= count($riverStations) ?></span></h2>
+                <p class="section-note">Setiap alat diatur terpisah (dalam mm). Saat disimpan, BE langsung memperbarui MariaDB, mengirim MQTT <code>CONFIG_UPDATE</code>, dan me-restart ESP32 otomatis.</p>
+            </div>
+        </div>
+        <div class="river-config-grid">
+        <?php foreach ($riverStations as $station):
+            $code = (string) $station['code'];
+            $cfg = is_array($station['be_config'] ?? null) ? $station['be_config'] : [];
+            $ver = $cfg['config_version'] ?? null;
+            $hasThresholds = is_numeric($cfg['threshold_waspada_mm'] ?? null)
+                && is_numeric($cfg['threshold_siaga_mm'] ?? null)
+                && is_numeric($cfg['threshold_awas_mm'] ?? null);
+            $val = static fn(string $key, string $default = ''): string => isset($cfg[$key]) && $cfg[$key] !== null
+                ? (string) $cfg[$key]
+                : $default;
+            ?>
+            <article class="threshold-card river-config-card" id="river-device-<?= e($code) ?>">
+                <header class="threshold-head">
+                    <div class="threshold-rule">
+                        <span class="threshold-hazard">EWS SUNGAI · <code><?= e($code) ?></code></span>
+                        <h3><?= e((string) $station['name']) ?></h3>
+                        <p class="section-note"><?= e((string) ($station['region_label'] ?? $station['region_name'] ?? '')) ?></p>
+                    </div>
+                    <div class="threshold-badges">
+                        <?php if ($hasThresholds): ?>
+                            <span class="status-pill approval-approved">Tersinkron BE</span>
+                        <?php else: ?>
+                            <span class="status-pill approval-pending">Belum diatur di BE</span>
+                        <?php endif; ?>
+                        <span class="version-chip"><?= $ver !== null ? 'v' . (int) $ver : 'v0' ?></span>
+                    </div>
+                </header>
+                <?php if ($hasThresholds): ?>
+                    <div class="parameter-chips">
+                        <span class="chip-unit">Waspada: <?= e($fmtCm($cfg['threshold_waspada_mm'])) ?></span>
+                        <span class="chip-unit">Siaga: <?= e($fmtCm($cfg['threshold_siaga_mm'])) ?></span>
+                        <span class="chip-unit">Awas: <?= e($fmtCm($cfg['threshold_awas_mm'])) ?></span>
+                    </div>
+                <?php endif; ?>
+                <form class="hazard-form" method="post" action="<?= $action ?>">
+                    <input type="hidden" name="csrf_token" value="<?= $csrf ?>">
+                    <input type="hidden" name="action" value="save_river_device_config">
+                    <input type="hidden" name="code" value="<?= e($code) ?>">
+                    <label>Tinggi sensor ke dasar sungai (mm)<input name="radar_to_riverbed_mm" type="number" min="1" step="1" value="<?= e($val('radar_to_riverbed_mm')) ?>" placeholder="contoh: 6502" required></label>
+                    <label>Ambang Waspada (mm)<input name="threshold_waspada_mm" type="number" min="1" step="1" value="<?= e($val('threshold_waspada_mm')) ?>" placeholder="contoh: 2000" required></label>
+                    <label>Ambang Siaga (mm)<input name="threshold_siaga_mm" type="number" min="1" step="1" value="<?= e($val('threshold_siaga_mm')) ?>" placeholder="contoh: 2500" required></label>
+                    <label>Ambang Awas (mm)<input name="threshold_awas_mm" type="number" min="1" step="1" value="<?= e($val('threshold_awas_mm')) ?>" placeholder="contoh: 3000" required></label>
+                    <label>Histeresis alarm (mm)<input name="alarm_hysteresis_mm" type="number" min="1" step="1" value="<?= e($val('alarm_hysteresis_mm', '100')) ?>" placeholder="contoh: 100" required></label>
+                    <label>Laju naik peringatan (mm/menit)<input name="rise_rate_alert_mm_min" type="number" min="1" step="1" value="<?= e($val('rise_rate_alert_mm_min', '50')) ?>" placeholder="contoh: 50" required></label>
+                    <details class="edit-details river-advanced-details">
+                        <summary>Pengaturan lanjutan sensor &amp; filter (opsional)</summary>
+                        <div class="hazard-form">
+                            <label>Jarak radar minimum valid (mm)<input name="radar_min_valid_mm" type="number" min="1" step="1" value="<?= e($val('radar_min_valid_mm')) ?>" placeholder="opsional"></label>
+                            <label>Batas lonjakan radar (mm)<input name="radar_max_step_mm" type="number" min="1" step="1" value="<?= e($val('radar_max_step_mm')) ?>" placeholder="opsional"></label>
+                            <label>Konfirmasi lonjakan (sampel)<input name="spike_confirm_count" type="number" min="1" step="1" value="<?= e($val('spike_confirm_count')) ?>" placeholder="opsional"></label>
+                            <input type="hidden" name="rtc_stores_wib" value="0">
+                            <label class="check-row"><input type="checkbox" name="rtc_stores_wib" value="1" <?= !isset($cfg['rtc_stores_wib']) || $cfg['rtc_stores_wib'] ? 'checked' : '' ?>> RTC menyimpan waktu WIB</label>
+                        </div>
+                    </details>
+                    <label class="hazard-reason">Alasan perubahan<input name="reason" maxlength="500" required placeholder="Misal: Kalibrasi ambang banjir pos <?= e($code) ?>"></label>
+                    <button class="save-button" type="submit">Simpan ke BE &amp; Restart ESP32</button>
+                </form>
+            </article>
+        <?php endforeach; ?>
+        </div>
+    </section>
+    <?php
+}
+
 function render_thresholds_page(array $user, ?string $message, ?string $error): void
 {
-    $parameters = list_parameters();
-    $labels = region_path_labels(user_regions($user));
-    $locations = list_monitoring_locations($user);
-    $filters = [
-        'parameter_id' => is_string($_GET['parameter_id'] ?? null) ? (int) $_GET['parameter_id'] : 0,
-        'status' => is_string($_GET['status'] ?? null) ? $_GET['status'] : '',
-    ];
-    $thresholds = list_thresholds($user, $filters);
-    $statuses = approval_statuses();
-    $counts = array_fill_keys(array_keys($statuses), 0);
-    foreach (list_thresholds($user) as $item) {
-        $counts[$item['approval_status']]++;
-    }
     $action = '/?page=dashboard&amp;section=thresholds';
     $csrf = e(csrf_token());
-    $severities = alert_severities();
     ?>
     <div class="hazard-admin">
-        <p class="dashboard-message">Ambang berversi dengan masa berlaku, persistensi, dan histeresis. Ambang baru harus diajukan lalu disetujui oleh pengguna <strong>lain</strong> (persetujuan dua pihak). Ambang yang disetujui tidak diubah langsung: buat versi baru.</p>
         <?php render_notices($message, $error); ?>
-        <div class="sensor-summary threshold-summary">
-            <?php foreach (['draft', 'pending', 'approved', 'rejected'] as $key): ?>
-                <a class="sensor-summary-item approval-tile approval-tile-<?= e($key) ?>" href="/?page=dashboard&amp;section=thresholds&amp;status=<?= e($key) ?>"><strong><?= (int) $counts[$key] ?></strong><span><?= e($statuses[$key]) ?></span></a>
-            <?php endforeach; ?>
-        </div>
-        <section class="panel hazard-create-panel">
-            <details class="create-details">
-            <summary><span>+ Tambah ambang (draf)</span></summary>
-            <?php if ($parameters === []): ?>
-                <p class="scope-hint">Buat parameter terlebih dahulu.</p>
-            <?php else: ?>
-            <form class="hazard-form" method="post" action="<?= $action ?>">
-                <input type="hidden" name="csrf_token" value="<?= $csrf ?>">
-                <input type="hidden" name="action" value="create_threshold">
-                <?php render_threshold_fields(null, $parameters, $labels, $locations); ?>
-                <label class="hazard-reason">Alasan perubahan<input name="reason" maxlength="500" required placeholder="Dasar penetapan ambang"></label>
-                <button class="save-button" type="submit">Simpan draf</button>
-            </form>
-            <?php endif; ?>
-            </details>
-        </section>
-        <section class="hazard-types-section">
-            <div class="section-heading"><div><p class="eyebrow">DAFTAR</p><h2>Ambang <span><?= count($thresholds) ?></span></h2></div></div>
-            <form class="location-filter" method="get" action="/">
-                <input type="hidden" name="page" value="dashboard"><input type="hidden" name="section" value="thresholds">
-                <select name="parameter_id" aria-label="Parameter"><option value="">Semua parameter</option><?php foreach ($parameters as $p): ?><option value="<?= (int) $p['id'] ?>" <?= $filters['parameter_id'] === (int) $p['id'] ? 'selected' : '' ?>><?= e($p['name']) ?></option><?php endforeach; ?></select>
-                <select name="status" aria-label="Status"><option value="">Semua status</option><?php foreach ($statuses as $key => $label): ?><option value="<?= e($key) ?>" <?= $filters['status'] === $key ? 'selected' : '' ?>><?= e($label) ?></option><?php endforeach; ?></select>
-                <button class="save-button" type="submit">Terapkan</button>
-            </form>
-            <?php if ($thresholds === []): ?><p class="scope-hint">Tidak ada ambang.</p><?php endif; ?>
-            <?php foreach ($thresholds as $t): $status = $t['approval_status']; $own = (int) $t['created_by'] === (int) $user['id']; ?>
-                <article class="threshold-card severity-border-<?= e($t['severity']) ?>">
-                    <header class="threshold-head">
-                        <div class="threshold-rule">
-                            <span class="threshold-hazard"><?= e($t['hazard_name']) ?></span>
-                            <h3><?= e($t['parameter_name']) ?></h3>
-                            <p class="threshold-condition"><span class="op"><?= e($t['operator']) ?></span> <strong><?= e((string) $t['value']) ?></strong> <?= e($t['parameter_unit']) ?></p>
-                        </div>
-                        <div class="threshold-badges">
-                            <span class="severity-chip severity-<?= e($t['severity']) ?>"><?= e($severities[$t['severity']]) ?></span>
-                            <span class="status-pill approval-<?= e($status) ?>"><?= e($statuses[$status]) ?></span>
-                            <span class="version-chip">v<?= (int) $t['version'] ?></span>
-                        </div>
-                    </header>
-                    <dl class="threshold-meta">
-                        <div><dt>Wilayah</dt><dd><?= e($t['region_name']) ?><?= $t['location_name'] !== null ? ' · ' . e($t['location_name']) : '' ?></dd></div>
-                        <div><dt>Persistensi</dt><dd><?= (int) $t['persistence_minutes'] ?> menit</dd></div>
-                        <div><dt>Nilai reset</dt><dd><?= $t['reset_value'] === null ? '—' : e((string) $t['reset_value']) ?></dd></div>
-                        <div><dt>Prioritas</dt><dd><?= (int) $t['priority'] ?></dd></div>
-                        <div><dt>Berlaku</dt><dd><?= e($t['valid_from']) ?> → <?= e($t['valid_until'] ?? 'tanpa batas') ?></dd></div>
-                        <div><dt>Dibuat oleh</dt><dd><?= e($t['creator_name'] ?? '—') ?><?= $t['decider_name'] !== null ? ' · putusan: ' . e($t['decider_name']) : '' ?></dd></div>
-                    </dl>
-                    <?php if ($t['decision_reason'] !== ''): ?><p class="threshold-note">Catatan keputusan: <?= e($t['decision_reason']) ?></p><?php endif; ?>
-                    <div class="threshold-actions">
-                        <?php if (in_array($status, ['draft', 'rejected'], true)): ?>
-                            <?php render_threshold_state_form('submit_threshold', (int) $t['id'], 'Ajukan persetujuan', 'save-button', $csrf, $action); ?>
-                            <?php render_threshold_state_form('delete_threshold', (int) $t['id'], 'Hapus', 'danger-button', $csrf, $action); ?>
-                        <?php elseif ($status === 'pending'): ?>
-                            <?php if ($own): ?>
-                                <p class="scope-hint">Menunggu pengguna lain menyetujui (Anda pembuatnya).</p>
-                            <?php else: ?>
-                                <?php render_threshold_state_form('approve_threshold', (int) $t['id'], 'Setujui', 'save-button', $csrf, $action); ?>
-                                <?php render_threshold_state_form('reject_threshold', (int) $t['id'], 'Tolak', 'danger-button', $csrf, $action); ?>
-                            <?php endif; ?>
-                        <?php elseif ($status === 'approved'): ?>
-                            <?php render_threshold_state_form('new_version', (int) $t['id'], 'Buat versi baru', 'save-button', $csrf, $action); ?>
-                            <?php render_threshold_state_form('retire_threshold', (int) $t['id'], 'Nonaktifkan', 'danger-button', $csrf, $action); ?>
-                        <?php endif; ?>
-                    </div>
-                    <?php if (in_array($status, ['draft', 'rejected'], true)): ?>
-                    <details class="edit-details">
-                        <summary>Ubah ambang</summary>
-                        <form id="threshold-<?= (int) $t['id'] ?>" class="hazard-form" method="post" action="<?= $action ?>">
-                            <input type="hidden" name="csrf_token" value="<?= $csrf ?>">
-                            <input type="hidden" name="action" value="update_threshold">
-                            <input type="hidden" name="threshold_id" value="<?= (int) $t['id'] ?>">
-                            <?php render_threshold_fields($t, $parameters, $labels, $locations); ?>
-                            <label class="hazard-reason">Alasan perubahan<input name="reason" maxlength="500" required></label>
-                        </form>
-                        <div class="hazard-form-actions"><button class="save-button" type="submit" form="threshold-<?= (int) $t['id'] ?>">Simpan perubahan</button></div>
-                    </details>
-                    <?php endif; ?>
-                </article>
-            <?php endforeach; ?>
-        </section>
+        <?php render_river_device_configs($user, $csrf, $action); ?>
     </div>
     <?php
 }

@@ -875,6 +875,43 @@ i.health-dot.health-inactive, i.health-dot.health-none { background: #94a3b8; }
 .river-thresholds { font-size: 10px !important; font-weight: 600 !important; line-height: 1.5; }
 .bar-w-0 { width: 0; }
 
+.river-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0 0 14px; padding: 9px 14px; border: 1px solid #e5ebe8; border-radius: 8px; background: #fff; font-size: 11px; color: #536671; }
+.river-legend-title { font-weight: 700; color: #1c3039; }
+.river-legend-item { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.river-legend-item i, .river-gauge-scale i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.dot-normal { background: #2fa87a; }
+.dot-watch { background: #eab308; }
+.dot-alert { background: #f97316; }
+.dot-warning { background: #dc2626; }
+
+.river-page .river-reading-label { margin: 12px 0 0; font-size: 10px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #75858a; }
+.river-page .weather-rain { margin: 2px 0 10px; }
+.river-page .weather-level.river-stale { background: #f1f5f9; color: #475569; }
+.river-page .weather-level.river-missing { background: #eef2f1; color: #64748b; }
+
+.river-gauge-wrap { margin-bottom: 12px; }
+.river-gauge-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 5px; font-size: 11px; flex-wrap: wrap; }
+.river-gauge-zone { font-weight: 700; color: #536671; }
+.river-gauge-zone.is-normal { color: #17806b; }
+.river-gauge-zone.is-watch { color: #a8680f; }
+.river-gauge-zone.is-alert { color: #c2410c; }
+.river-gauge-zone.is-warning { color: #b53a31; }
+.river-gauge-hint { color: #75858a; font-size: 10px; font-weight: 600; }
+
+.river-page .river-gauge { position: relative; height: 10px; margin-bottom: 6px; overflow: hidden; border-radius: 99px; background: #edf1ef; box-shadow: inset 0 0 0 1px rgba(16, 36, 43, .06); }
+.river-page .river-fill { position: relative; z-index: 1; display: block; height: 100%; border-radius: 99px; transition: width .4s ease, background-color .3s ease; }
+.river-page .river-fill.river-normal { background: #2fa87a; }
+.river-page .river-fill.river-watch { background: #eab308; }
+.river-page .river-fill.river-alert { background: #f97316; }
+.river-page .river-fill.river-warning { background: #dc2626; }
+.river-page .river-fill.river-unknown { background: #64748b; }
+.river-page .river-fill.is-stale { opacity: .6; }
+.river-tick { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: rgba(255, 255, 255, .85); z-index: 2; pointer-events: none; }
+
+.river-gauge-scale { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 10px; font-weight: 600; color: #64748b; }
+.river-gauge-scale span { display: inline-flex; align-items: center; gap: 4px; }
+.river-scale-empty { color: #8a999d; font-style: italic; }
+
 .weather-detail-link { display: inline-block; margin-top: 12px; font-size: 12px; font-weight: 700; color: #17806b; text-decoration: none; }
 .weather-detail-link:hover { text-decoration: underline; }
 .monitor-body { margin: 0; background: #eef3f1; color: #1c2b33; min-height: 100vh; }
@@ -1011,3 +1048,26 @@ i.health-dot.health-inactive, i.health-dot.health-none { background: #94a3b8; }
 .location-card-actions .map-link{font-family:inherit;font-size:.78rem}
 .location-card-actions .map-link,.location-card-actions .status-badge{height:26px;line-height:1}
 .hazard-type-heading > .location-card-actions{flex:none;align-self:center}
+.siren-controls{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap}
+.siren-select{height:32px;padding:0 30px 0 14px;border-radius:999px;border:1px solid #d5e0dc;background-color:#fff;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2317352d' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 11px center;color:#17352d;font:700 11px "Avenir Next",Avenir,"Segoe UI",sans-serif;cursor:pointer;appearance:none;-webkit-appearance:none;transition:border-color .15s,background-color .15s,color .15s}
+.siren-select:focus-visible{outline:3px solid rgba(39,133,110,.25);outline-offset:1px}
+.siren-select:disabled{opacity:.6;cursor:not-allowed}
+.siren-select[data-siren-state="on"]{background-color:#b3261e;border-color:#b3261e;color:#fff;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E")}
+.siren-select[data-siren-state="off"]{background-color:#27856e;border-color:#27856e;color:#fff;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E")}
+.siren-select[data-siren-state="auto"]{background-color:#fff;border-color:#27856e;color:#17352d}
+.siren-feedback{font-size:11px;font-weight:600;color:#536671}
+.siren-feedback.is-error{color:#b3261e}
+.siren-feedback.is-ok{color:#17806b}
+
+body.monitor-body{transition:background .35s ease}
+body.monitor-body[data-river-status="normal"]{background:linear-gradient(180deg,rgba(47,168,122,.28) 0%,rgba(47,168,122,.10) 200px,#eef3f1 440px)}
+body.monitor-body[data-river-status="watch"]{background:linear-gradient(180deg,rgba(245,158,11,.30) 0%,rgba(245,158,11,.10) 200px,#eef3f1 440px)}
+body.monitor-body[data-river-status="alert"]{background:linear-gradient(180deg,rgba(234,88,12,.30) 0%,rgba(234,88,12,.10) 200px,#eef3f1 440px)}
+body.monitor-body[data-river-status="warning"]{background:linear-gradient(180deg,rgba(220,38,38,.32) 0%,rgba(220,38,38,.11) 200px,#eef3f1 440px)}
+
+.river-config-section{margin:18px 0 22px}
+.river-config-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(380px,1fr));gap:14px}
+.river-config-card .parameter-chips{margin:10px 0 12px}
+.river-advanced-details{grid-column:1 / -1;margin:4px 0}
+.river-advanced-details .hazard-form{margin-top:10px}
+@media(max-width:600px){.river-config-grid{grid-template-columns:1fr}}

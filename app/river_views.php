@@ -130,6 +130,14 @@ function render_river_page(array $user): void {
             </article>
         </div>
 
+        <div class="river-legend" aria-label="Keterangan warna status muka air">
+            <span class="river-legend-title">Skala garis status:</span>
+            <span class="river-legend-item"><i class="dot-normal"></i> Normal (Aman)</span>
+            <span class="river-legend-item"><i class="dot-watch"></i> Waspada</span>
+            <span class="river-legend-item"><i class="dot-alert"></i> Siaga</span>
+            <span class="river-legend-item"><i class="dot-warning"></i> Awas (Bahaya)</span>
+        </div>
+
         <?php if (!$stations): ?>
 
             <div class="panel hazard-empty">
@@ -145,23 +153,98 @@ function render_river_page(array $user): void {
                 ]):
 
                     $trend = $r['trend'] ?? '';
+                    $trendClass = [
+                        'NAIK' => 'trend-rising',
+                        'TURUN' => 'trend-falling',
+                        'STABIL' => 'trend-steady',
+                    ][$trend] ?? '';
 
-                    $top = max(
-                        array_map(
-                            static fn($t) => (float) $t['value'],
-                            $station['thresholds']
-                        ) ?: [300.0]
-                    ) * 1.25;
+                    $thresholds = $station['thresholds'];
+                    $wVal = isset($thresholds['watch']['value']) && is_numeric($thresholds['watch']['value'])
+                        ? (float) $thresholds['watch']['value']
+                        : null;
+                    $aVal = isset($thresholds['alert']['value']) && is_numeric($thresholds['alert']['value'])
+                        ? (float) $thresholds['alert']['value']
+                        : null;
+                    $dVal = isset($thresholds['warning']['value']) && is_numeric($thresholds['warning']['value'])
+                        ? (float) $thresholds['warning']['value']
+                        : null;
+                    $hasValidThresholds = $wVal !== null && $aVal !== null && $dVal !== null && $wVal < $aVal && $aVal < $dVal;
 
-                    $pct = $cm === null
-                        ? 0
-                        : (int) min(
-                            100,
-                            max(
-                                0,
-                                round($cm / $top * 100 / 5) * 5
-                            )
-                        );
+                    $top = $hasValidThresholds
+                        ? $dVal * 1.25
+                        : max(300.0, $cm ?? 0.0) * 1.25;
+
+                    $exactPct = $cm === null || $top <= 0
+                        ? 0.0
+                        : min(100.0, max(0.0, round($cm / $top * 100, 1)));
+                    $pct = (int) min(100, max(0, round($exactPct / 5) * 5));
+
+                    $gaugeLevel = '';
+                    $isStaleGauge = false;
+                    if ($cm !== null) {
+                        if ($level !== '') {
+                            $gaugeLevel = $level;
+                        } elseif ($hasValidThresholds) {
+                            $gaugeLevel = river_level($cm, $thresholds);
+                            $isStaleGauge = $label === 'DATA TERLAMBAT';
+                        } else {
+                            $gaugeLevel = 'unknown';
+                            $isStaleGauge = $label === 'DATA TERLAMBAT';
+                        }
+                    }
+
+                    $wPct = $hasValidThresholds ? round($wVal / $top * 100, 1) : null;
+                    $aPct = $hasValidThresholds ? round($aVal / $top * 100, 1) : null;
+                    $dPct = $hasValidThresholds ? round($dVal / $top * 100, 1) : null;
+
+                    $trackStyle = $hasValidThresholds
+                        ? sprintf(
+                            'background: linear-gradient(90deg, rgba(47,168,122,0.16) 0%% %.1F%%, rgba(234,179,8,0.20) %.1F%% %.1F%%, rgba(249,115,22,0.20) %.1F%% %.1F%%, rgba(220,38,38,0.20) %.1F%% 100%%);',
+                            $wPct,
+                            $wPct,
+                            $aPct,
+                            $aPct,
+                            $dPct,
+                            $dPct
+                        )
+                        : '';
+
+                    $gaugeZoneLabel = 'Belum ada data';
+                    $gaugeHint = 'Menunggu pembacaan sensor hari ini';
+                    if ($cm !== null) {
+                        $zoneNames = river_levels();
+                        if ($label === 'DATA TERLAMBAT') {
+                            $gaugeZoneLabel = $gaugeLevel !== '' && isset($zoneNames[$gaugeLevel])
+                                ? 'Data terakhir: ' . $zoneNames[$gaugeLevel]
+                                : 'Data terakhir';
+                            $gaugeHint = 'Pembaruan terlambat (> 15 menit)';
+                        } elseif (!$hasValidThresholds) {
+                            $gaugeZoneLabel = 'Ambang belum diatur';
+                            $gaugeHint = 'Lengkapi ambang Waspada/Siaga/Awas';
+                        } else {
+                            $gaugeZoneLabel = 'Zona ' . ($zoneNames[$gaugeLevel] ?? 'Normal');
+                            if ($gaugeLevel === 'normal') {
+                                $diff = max(0.0, $wVal - $cm);
+                                $gaugeHint = $fmt($diff) . ' cm ke Waspada';
+                            } elseif ($gaugeLevel === 'watch') {
+                                $diff = max(0.0, $aVal - $cm);
+                                $gaugeHint = $fmt($diff) . ' cm ke Siaga';
+                            } elseif ($gaugeLevel === 'alert') {
+                                $diff = max(0.0, $dVal - $cm);
+                                $gaugeHint = $fmt($diff) . ' cm ke Awas';
+                            } else {
+                                $diff = max(0.0, $cm - $dVal);
+                                $gaugeHint = 'Melewati Awas (+' . $fmt($diff) . ' cm)';
+                            }
+                        }
+                    } elseif (!$hasValidThresholds) {
+                        $gaugeHint = 'Ambang batas belum diatur';
+                    }
+
+                    $badgeStateClass = $level
+                        ? 'river-' . e($level)
+                        : ($label === 'DATA TERLAMBAT' ? 'river-stale' : 'river-missing');
                 ?>
 
                     <article
@@ -175,18 +258,19 @@ function render_river_page(array $user): void {
                             </div>
 
                             <span
-                                class="weather-level <?= $level ? 'river-' . e($level) : '' ?>"
+                                class="weather-level <?= $badgeStateClass ?>"
                                 data-field="level"
                             ><?= e($label) ?></span>
                         </header>
 
+                        <p class="river-reading-label">Tinggi muka air saat ini</p>
                         <div class="weather-rain">
                             <strong data-field="level_cm">
                                 <?= $cm === null ? '—' : e($fmt($cm)) ?>
                             </strong>
                             <span>cm</span>
 
-                            <em class="river-trend" data-field="trend">
+                            <em class="river-trend <?= e($trendClass) ?>" data-field="trend">
                                 <?= e([
                                     'NAIK' => '▲ Naik',
                                     'TURUN' => '▼ Turun',
@@ -195,11 +279,40 @@ function render_river_page(array $user): void {
                             </em>
                         </div>
 
-                        <div class="river-gauge" aria-hidden="true">
-                            <i
-                                class="river-fill <?= $level ? 'river-' . e($level) : '' ?> bar-w-<?= $pct ?>"
-                                data-field="gauge"
-                            ></i>
+                        <div class="river-gauge-wrap">
+                            <div class="river-gauge-head">
+                                <span class="river-gauge-zone<?= $gaugeLevel ? ' is-' . e($gaugeLevel) : '' ?>" data-field="gauge_zone"><?= e($gaugeZoneLabel) ?></span>
+                                <span class="river-gauge-hint" data-field="gauge_hint"><?= e($gaugeHint) ?></span>
+                            </div>
+
+                            <div
+                                class="river-gauge"
+                                data-field="gauge_track"
+                                <?= $trackStyle !== '' ? 'style="' . e($trackStyle) . '"' : '' ?>
+                                aria-hidden="true"
+                            >
+                                <i
+                                    class="river-fill <?= $gaugeLevel ? 'river-' . e($gaugeLevel) : '' ?><?= $isStaleGauge ? ' is-stale' : '' ?> bar-w-<?= $pct ?>"
+                                    style="width: <?= e((string) $exactPct) ?>%;"
+                                    data-field="gauge"
+                                ></i>
+                                <?php if ($hasValidThresholds): ?>
+                                    <span class="river-tick tick-watch" style="left: <?= e((string) $wPct) ?>%;" title="Waspada <?= e($fmt($wVal)) ?> cm"></span>
+                                    <span class="river-tick tick-alert" style="left: <?= e((string) $aPct) ?>%;" title="Siaga <?= e($fmt($aVal)) ?> cm"></span>
+                                    <span class="river-tick tick-warning" style="left: <?= e((string) $dPct) ?>%;" title="Awas <?= e($fmt($dVal)) ?> cm"></span>
+                                <?php endif; ?>
+                            </div>
+
+                            <div class="river-gauge-scale" data-field="gauge_scale">
+                                <?php if ($hasValidThresholds): ?>
+                                    <span><i class="dot-normal"></i>Normal &lt;<?= e($fmt($wVal)) ?></span>
+                                    <span><i class="dot-watch"></i>Waspada <?= e($fmt($wVal)) ?></span>
+                                    <span><i class="dot-alert"></i>Siaga <?= e($fmt($aVal)) ?></span>
+                                    <span><i class="dot-warning"></i>Awas <?= e($fmt($dVal)) ?> cm</span>
+                                <?php else: ?>
+                                    <span class="river-scale-empty">Ambang Waspada, Siaga &amp; Awas belum diatur</span>
+                                <?php endif; ?>
+                            </div>
                         </div>
 
                         <dl class="weather-metrics">
@@ -214,7 +327,7 @@ function render_river_page(array $user): void {
                                 </dd>
                             </div>
 
-                            <div>
+                            <div title="Jarak dari sensor radar di atas sungai ke permukaan air">
                                 <dt>Jarak radar ke air</dt>
                                 <dd>
                                     <span data-field="distance">
@@ -276,6 +389,9 @@ function render_river_monitor_page(array $station): void {
     $url = '/?page=api-river-feed&code='
         . rawurlencode((string) $station['code'])
         . '&history=1';
+    $user = function_exists('signed_in_user') ? signed_in_user() : null;
+    $canControlSiren = $user !== null && ($user['role'] === 'system_admin' || user_has_permission($user, 'handle_alerts'));
+    $canManageThresholds = $user !== null && ($user['role'] === 'system_admin' || user_has_permission($user, 'manage_master_data'));
     ?>
 
     <!doctype html>
@@ -295,6 +411,9 @@ function render_river_monitor_page(array $station): void {
         class="monitor-page"
         data-river-monitor
         data-feed-url="<?= e($url) ?>"
+        data-station-code="<?= e((string) $station['code']) ?>"
+        data-siren-url="/?page=api-river-siren"
+        data-csrf-token="<?= e(csrf_token()) ?>"
     >
         <?php render_ews_bar('river', (string) $station['code']); ?>
 
@@ -321,6 +440,11 @@ function render_river_monitor_page(array $station): void {
 
             <div class="monitor-actions">
                 <span
+                    class="weather-source"
+                    data-device-status
+                ><i></i><span>Alat: Memuat…</span></span>
+
+                <span
                     class="weather-source dummy"
                     data-monitor-source
                 >Memuat…</span>
@@ -329,6 +453,29 @@ function render_river_monitor_page(array $station): void {
                     class="weather-clock"
                     data-monitor-clock
                 >--:--:--</strong>
+
+                <?php if ($canControlSiren): ?>
+                    <div class="siren-controls" role="group" aria-label="Kontrol sirine">
+                        <select
+                            class="siren-select"
+                            data-siren-select
+                            data-siren-state="auto"
+                            aria-label="Pilih mode sirine"
+                        >
+                            <option value="MODE_OTOMATIS">Sirine: Mode Otomatis</option>
+                            <option value="HIDUPKAN_SIRINE">Sirine: Hidupkan</option>
+                            <option value="MATIKAN_SIRINE">Sirine: Matikan</option>
+                        </select>
+                        <span class="siren-feedback" data-siren-feedback aria-live="polite"></span>
+                    </div>
+                <?php endif; ?>
+
+                <?php if ($canManageThresholds): ?>
+                    <a
+                        class="button secondary"
+                        href="/?page=dashboard&amp;section=thresholds#river-device-<?= e(rawurlencode((string) $station['code'])) ?>"
+                    >⚙ Atur ambang</a>
+                <?php endif; ?>
 
                 <a
                     class="button secondary"
