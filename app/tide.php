@@ -235,7 +235,7 @@ function tide_sensor_today(string $ewsId, string $today): array {
         throw new RuntimeException('EWS_SENSOR_API_TOKEN belum diatur');
     }
     $url = getenv('EWS_SENSOR_API_URL')
-        ?: 'http://72.62.124.177:3200/api/getAllDataSensor';
+        ?: 'http://72.62.124.177:3200/api/getAllDataSensorLama';
     $body = json_encode([
         'EWSid' => $ewsId,
         'token' => $token

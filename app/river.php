@@ -235,7 +235,7 @@ function river_sensor_today(string $ewsId, string $today): array{
     }
 
     $url = getenv('EWS_SENSOR_API_URL')
-        ?: 'http://72.62.124.177:3200/api/getAllDataSensor';
+        ?: 'http://72.62.124.177:3200/api/getAllDataSensorLama';
 
     $ch = curl_init($url);
     if ($ch === false) {

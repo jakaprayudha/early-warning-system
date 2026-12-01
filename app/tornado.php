@@ -127,7 +127,7 @@ function tornado_sensor_today(string $ewsId, string $today): array{
         throw new RuntimeException('EWS_API_TOKEN belum diatur');
     }
 
-    $url = getenv('EWS_SENSOR_API_URL') ?: 'http://72.62.124.177:3200/api/getAllDataSensor';
+    $url = getenv('EWS_SENSOR_API_URL') ?: 'http://72.62.124.177:3200/api/getAllDataSensorLama';
     $ch = curl_init($url);
     if ($ch === false) {
         throw new RuntimeException('Gagal memulai cURL');
