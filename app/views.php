@@ -99,7 +99,7 @@ function render_page(
     <body>
     <main class="auth-layout">
         <section class="brand-panel" aria-label="Tentang Early Warning System">
-            <a class="brand" href="/?page=login" aria-label="EWS beranda">
+            <a class="brand" href="/?page=home" aria-label="EWS beranda">
                 <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
                 <span>EARLY WARNING <strong>SYSTEM</strong></span>
             </a>

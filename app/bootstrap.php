@@ -1,6 +1,13 @@
 <?php
 declare(strict_types=1);
 
+function asset_url(string $path): string
+{
+    $file = dirname(__DIR__) . '/public/assets/' . $path;
+    $version = is_file($file) ? (string) filemtime($file) : '0';
+    return '/assets/' . $path . '?v=' . $version;
+}
+
 function load_env_file(string $path): void
 {
     if (!is_readable($path)) {
