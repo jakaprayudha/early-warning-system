@@ -33,6 +33,7 @@ Untuk mengisi akun dummy lokal sesuai contoh, jalankan `database/seed_admin.sql`
 
 ## Fitur
 
+- Landing page publik di `/` (`?page=home`) berisi penjelasan EWS: jenis bahaya, cara kerja, tingkat peringatan, fitur, dan peran. Tombol **Masuk** menuju `?page=login`; pengguna yang sudah login diarahkan ke dashboard. Konten statis, tanpa data dari database. Tampilan ada di `app/landing_views.php` dan `public/assets/landing.js` (menu mobile, animasi scroll), style berprefix `.lp-`. Kartu jenis bahaya membuka **simulasi** di browser: data buatan naik melewati ambang contoh (sungai 150/200/250 cm, pasang 120/150/180 cm, angin 40/60/90 km/jam, hujan 20/50/80 mm/jam) lengkap dengan persistensi, eskalasi, notifikasi, histeresis, dan penutupan kejadian. Simulasi tidak memanggil server dan tidak menulis ke database.
 - Daftar akun dan login menggunakan password hash PHP.
 - Reset password melalui token acak sekali pakai dengan masa berlaku 60 menit. Token disimpan dalam bentuk hash.
 - Token CSRF pada seluruh formulir yang mengubah data.

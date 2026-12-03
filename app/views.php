@@ -93,13 +93,13 @@ function render_page(
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <meta name="theme-color" content="#0c1b2a">
         <title><?= e($title) ?> · EWS</title>
-        <link rel="stylesheet" href="/assets/styles.css">
-        <script src="/assets/app.js" defer></script>
+        <link rel="stylesheet" href="<?= e(asset_url('styles.css')) ?>">
+        <script src="<?= e(asset_url('app.js')) ?>" defer></script>
     </head>
     <body>
     <main class="auth-layout">
         <section class="brand-panel" aria-label="Tentang Early Warning System">
-            <a class="brand" href="/?page=login" aria-label="EWS beranda">
+            <a class="brand" href="/?page=home" aria-label="EWS beranda">
                 <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
                 <span>EARLY WARNING <strong>SYSTEM</strong></span>
             </a>
@@ -288,9 +288,9 @@ function render_app_shell_start(
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <meta name="theme-color" content="#0c1b2a">
         <title><?= e($pageTitle) ?> · EWS</title>
-        <link rel="stylesheet" href="/assets/styles.css">
-        <script src="/assets/qrcode.js" defer></script>
-        <script src="/assets/app.js" defer></script>
+        <link rel="stylesheet" href="<?= e(asset_url('styles.css')) ?>">
+        <script src="<?= e(asset_url('qrcode.js')) ?>" defer></script>
+        <script src="<?= e(asset_url('app.js')) ?>" defer></script>
     </head>
     <body class="app-body">
     <div class="app-shell">
@@ -1130,7 +1130,7 @@ function render_access_denied(): void
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <title>Akses tidak tersedia · EWS</title>
-        <link rel="stylesheet" href="/assets/styles.css">
+        <link rel="stylesheet" href="<?= e(asset_url('styles.css')) ?>">
     </head>
     <body class="dashboard-body">
     <main class="access-denied">

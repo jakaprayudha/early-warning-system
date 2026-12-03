@@ -34,6 +34,7 @@ require dirname(__DIR__) . '/app/tornado.php';
 require dirname(__DIR__) . '/app/tornado_views.php';
 require dirname(__DIR__) . '/app/ews_access.php';
 require dirname(__DIR__) . '/app/views.php';
+require dirname(__DIR__) . '/app/landing_views.php';
 
 header('X-Content-Type-Options: nosniff');
 header('X-Frame-Options: DENY');
@@ -41,8 +42,9 @@ header('Referrer-Policy: no-referrer');
 header('Cache-Control: no-store');
 header("Content-Security-Policy: default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data: https://tile.openstreetmap.org; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
 
-$page = $_GET['page'] ?? 'login';
+$page = $_GET['page'] ?? 'home';
 $allowedPages = [
+    'home',
     'login',
     'signup',
     'forgot-password',
@@ -106,6 +108,11 @@ if ($page === 'logout' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     session_destroy();
     redirect_to('/?page=login');
+}
+
+if ($page === 'home') {
+    render_landing_page($user);
+    exit;
 }
 
 if (in_array($page, ['dashboard', 'admin', 'alerts', 'history'], true) && $user === null) {

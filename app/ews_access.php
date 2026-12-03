@@ -160,7 +160,7 @@ function render_ews_empty(array $user, string $type): void
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <title><?= e(ews_types()[$type]['label']) ?> · EWS</title>
-        <link rel="stylesheet" href="/assets/styles.css">
+        <link rel="stylesheet" href="<?= e(asset_url('styles.css')) ?>">
     </head>
     <body class="monitor-body">
     <main class="monitor-page">
