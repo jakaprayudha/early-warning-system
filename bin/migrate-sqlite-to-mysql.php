@@ -4,8 +4,8 @@ declare(strict_types=1);
 // Pindahkan seluruh data dari database SQLite lama ke MySQL (koneksi dari .env: DB_*).
 //   php bin/migrate-sqlite-to-mysql.php [path/db_ews.sqlite] [--force]
 // Default sumber: storage/db_ews.sqlite. Skema MySQL dipasang otomatis bila belum ada.
-// Tanpa --force, skrip berhenti bila tabel MySQL sudah berisi data (kecuali hazard_types bawaan).
-// --force mengosongkan tabel MySQL dulu lalu menyalin ulang.
+// Tanpa --force, skrip berhenti bila tabel aplikasi di MySQL sudah berisi data (kecuali hazard_types bawaan).
+// --force mengosongkan tabel aplikasi dulu lalu menyalin ulang. Tabel lain (mis. EWS_* backend) tidak disentuh.
 
 if (PHP_SAPI !== 'cli') {
     http_response_code(404);
@@ -29,9 +29,18 @@ $sqlite = new PDO('sqlite:' . $source, null, null, [
 ]);
 $mysql = db();
 
-$tables = $mysql->query(
+// Hanya tabel aplikasi (yang ada di database/mysql_schema.sql). Tabel lain di database yang sama,
+// mis. tabel backend EWS_* / t_ews, tidak pernah dibaca, dikosongkan, atau diubah.
+preg_match_all('/CREATE TABLE IF NOT EXISTS (\w+)/', (string) file_get_contents(dirname(__DIR__) . '/database/mysql_schema.sql'), $match);
+$appTables = $match[1];
+$existing = $mysql->query(
     "SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE'"
 )->fetchAll(PDO::FETCH_COLUMN);
+$tables = array_values(array_intersect($appTables, $existing));
+if (count($tables) !== count($appTables)) {
+    fwrite(STDERR, 'Tabel aplikasi belum lengkap di MySQL: ' . implode(', ', array_diff($appTables, $existing)) . "\n");
+    exit(1);
+}
 $sourceTables = $sqlite->query("SELECT name FROM sqlite_master WHERE type = 'table'")->fetchAll(PDO::FETCH_COLUMN);
 
 if (!$force) {
