@@ -85,6 +85,21 @@ form button span { font-size: 17px; }
 .back-to-portal:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
 .back-to-portal span { transition: transform .15s; }
 .back-to-portal:hover span { transform: translateX(-2px); }
+
+/* Formulir akun: tampilkan password, status tautan tidak valid, pesan kesalahan. */
+.password-field { position: relative; }
+.password-field input:not([type=hidden]) { padding-right: 104px; }
+form .password-toggle { position: absolute; top: 50%; right: 6px; width: auto; height: 36px; margin: 0; padding: 0 12px; border-radius: 8px; background: transparent; color: var(--teal-dark); font-size: 12px; transform: translateY(-50%); }
+form .password-toggle:hover { background: #eef8f4; transform: translateY(-50%); }
+form .password-toggle:focus-visible { outline: 2px solid var(--teal); outline-offset: 1px; }
+.form-wrap > .field-error { padding: 10px 12px; border: 1px solid #f1c8c5; border-radius: 8px; background: #fff4f3; }
+.auth-state { margin: 4px 0 0; padding: 24px 20px 22px; border: 1px solid #f0d9d6; border-radius: 14px; background: #fff; text-align: center; }
+.auth-state-icon { display: grid; width: 52px; height: 52px; margin: 0 auto 14px; place-items: center; border-radius: 50%; background: #fdecea; color: #b8443b; font: 800 24px "Avenir Next", Avenir, "Segoe UI", sans-serif; }
+.auth-state strong { display: block; margin-bottom: 6px; color: var(--ink); font-size: 16px; }
+.auth-state .invalid-link { margin: 0 0 18px; color: var(--muted); font-size: 13px; line-height: 1.6; }
+.auth-button { display: flex; align-items: center; justify-content: center; width: 100%; height: 48px; border-radius: 7px; background: var(--teal); color: #062c29; font-size: 13px; font-weight: 700; }
+.auth-button:hover { background: #36c9a8; color: #062c29; }
+
 @media (max-height: 600px) {
     .brand-panel { position: relative; height: auto; min-height: 100vh; align-self: stretch; }
 }
@@ -451,13 +466,6 @@ form button span { font-size: 17px; }
     .back-to-portal { left: 48px; }
 }
 @media (max-width: 650px) {
-    .auth-layout { display: block; min-height: 100vh; background: var(--paper); }
-    .brand-panel { display: none; }
-    .form-panel { min-height: 100vh; padding: 28px 25px 70px; }
-    .back-to-portal { position: static; align-self: flex-start; margin: 0 0 30px; }
-    .mobile-brand { display: flex; align-items: center; gap: 10px; width: fit-content; margin: 0 auto 52px; color: var(--navy); font: 800 14px "Avenir Next", Avenir, "Segoe UI", sans-serif; letter-spacing: .1em; }
-    .form-wrap { max-width: 410px; }
-    .form-footer { bottom: 21px; }
     .app-sidebar { width: 245px; transform: translateX(-100%); transition: transform .2s ease; }
     .app-main { width: 100%; margin-left: 0; }
     .sidebar-open .app-sidebar { transform: translateX(0); }
@@ -1570,3 +1578,74 @@ a.account-copy:hover strong { color: var(--teal-dark); }
 .user-profile-line { margin-top: 2px !important; color: #17806b !important; font-size: 11px !important; }
 .chip-point { background: #eef6ff !important; color: #2b6cb0 !important; }
 @media (max-width: 720px) { .profile-fields { grid-template-columns: 1fr 1fr; } }
+
+/* Tampilan HP: header navy bergaya aplikasi + formulir sebagai lembar putih. */
+@media (max-width: 650px) {
+    .auth-layout { position: relative; display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; background: var(--navy); }
+    .brand-panel { position: relative; top: auto; display: flex; flex: 0 0 auto; justify-content: flex-start; gap: 22px; height: auto; min-height: 0; align-self: stretch; padding: calc(78px + env(safe-area-inset-top)) 24px 56px; }
+    .brand-copy { padding: 0; }
+    .brand-copy .eyebrow { margin-bottom: 10px; }
+    .brand-copy h1 { margin: 0; font-size: 29px; letter-spacing: -.03em; }
+    .brand-copy > p:last-child, .brand-footer, .mobile-brand { display: none; }
+    .contour-one { width: 380px; height: 380px; right: -190px; bottom: -190px; }
+    .contour-two { width: 270px; height: 270px; right: -140px; bottom: -130px; }
+    .auth-signup .brand-panel { padding-bottom: 48px; }
+    .auth-signup .brand-copy h1 { font-size: 24px; }
+    .form-panel { position: static; z-index: 2; flex: 1 0 auto; justify-content: flex-start; min-height: 0; margin-top: -26px; padding: 30px 22px calc(26px + env(safe-area-inset-bottom)); border-radius: 26px 26px 0 0; background: var(--paper); box-shadow: 0 -12px 32px rgba(0, 0, 0, .22); }
+    .back-to-portal { position: absolute; z-index: 3; top: calc(16px + env(safe-area-inset-top)); left: 16px; margin: 0; padding: 9px 14px 9px 12px; border-color: rgba(255, 255, 255, .16); background: rgba(255, 255, 255, .08); color: #dce9ed; font-size: 13px; }
+    .back-to-portal:hover { border-color: rgba(255, 255, 255, .3); background: rgba(255, 255, 255, .14); color: #fff; box-shadow: none; }
+    .form-wrap { max-width: 440px; margin: 0 auto; }
+    .form-heading { margin-bottom: 20px; }
+    .form-heading .eyebrow { display: none; }
+    .form-heading h2 { margin-bottom: 6px; font-size: 25px; }
+    .form-heading > p:last-child { font-size: 14px; }
+    .form-panel form label:not(.geo-consent):not(.account-type-option):not(.point-option) { margin: 16px 0 7px; font-size: 13px; }
+    .form-panel input[type=email], .form-panel input[type=password], .form-panel input[type=text], .form-panel input[type=tel] { height: 52px; padding: 0 16px; border-radius: 12px; font-size: 16px; }
+    .form-panel .password-field input:not([type=hidden]) { padding-right: 108px; }
+    .form-panel form button:not(.password-toggle) { height: 54px; margin-top: 22px; border-radius: 14px; font-size: 16px; }
+    .form-panel form .password-toggle { height: 40px; border-radius: 10px; font-size: 13px; }
+    .form-row { margin: 12px 0 16px; font-size: 14px; }
+    .geo-consent { font-size: 13px; }
+    .notice, .form-wrap > .field-error { border-radius: 12px; font-size: 13px; }
+    .switch { margin-top: 20px; font-size: 14px; }
+    .auth-button { height: 52px; border-radius: 14px; font-size: 15px; }
+    .security-note { margin-top: 28px; font-size: 11px; }
+    .form-footer { position: static; margin-top: 22px; font-size: 11px; }
+}
+
+/* HP: formulir akun muat satu layar tanpa digulir (login, lupa & reset password). */
+@media (max-width: 650px) {
+    .brand-panel { gap: 14px; padding: calc(66px + env(safe-area-inset-top)) 22px 42px; }
+    .brand-copy .eyebrow { display: none; }
+    .brand-copy h1 { font-size: clamp(21px, 6.4vw, 27px); }
+    .form-panel { padding: 24px 22px calc(18px + env(safe-area-inset-bottom)); }
+    .form-heading { margin-bottom: 14px; }
+    .form-heading h2 { font-size: 23px; }
+    .form-heading > p:last-child { font-size: 13px; }
+    .form-panel form label:not(.geo-consent):not(.account-type-option):not(.point-option) { margin: 12px 0 6px; }
+    .form-panel input[type=email], .form-panel input[type=password], .form-panel input[type=text], .form-panel input[type=tel] { height: 48px; }
+    .form-row { margin: 10px 0 10px; }
+    .geo-consent { margin: 2px 0 6px; }
+    .form-panel form button:not(.password-toggle) { height: 50px; margin-top: 14px; }
+    .switch { margin-top: 14px; }
+    .security-note, .form-footer { display: none; }
+}
+/* HP layar pendek (mis. iPhone SE): header hanya logo. */
+@media (max-width: 650px) and (max-height: 760px) {
+    .brand-panel { padding-bottom: 38px; }
+    .brand-copy { display: none; }
+    .form-heading > p:last-child { display: none; }
+}
+/* HP: header navy mengisi sisa layar, formulir menempel di bawah seperti bottom sheet. */
+@media (max-width: 650px) {
+    .brand-panel { flex: 1 0 auto; }
+    .brand-copy { margin-top: auto; }
+    .form-panel { flex: 0 0 auto; }
+}
+/* HP tinggi: slogan di tengah header, lengkap dengan label & deskripsi. */
+@media (max-width: 650px) and (min-height: 761px) {
+    .brand-copy { margin: auto 0; }
+    .brand-copy .eyebrow { display: block; margin-bottom: 12px; }
+    .brand-copy h1 { font-size: clamp(26px, 7.4vw, 32px); }
+    .brand-copy > p:last-child { display: block; margin-top: 14px; font-size: 14px; line-height: 1.6; }
+}

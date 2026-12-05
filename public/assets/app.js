@@ -49,6 +49,30 @@ function disposePage() {
 }
 
 function initPage() {
+// Formulir akun: tombol tampilkan/sembunyikan password.
+document.querySelectorAll('.form-panel input[type="password"]').forEach((input) => {
+    if (input.parentElement.classList.contains('password-field')) return;
+    const wrap = document.createElement('div');
+    wrap.className = 'password-field';
+    input.parentNode.insertBefore(wrap, input);
+    wrap.appendChild(input);
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'password-toggle';
+    toggle.textContent = 'Lihat';
+    toggle.setAttribute('aria-label', 'Tampilkan password');
+    toggle.setAttribute('aria-pressed', 'false');
+    toggle.addEventListener('click', () => {
+        const show = input.type === 'password';
+        input.type = show ? 'text' : 'password';
+        toggle.textContent = show ? 'Sembunyikan' : 'Lihat';
+        toggle.setAttribute('aria-label', show ? 'Sembunyikan password' : 'Tampilkan password');
+        toggle.setAttribute('aria-pressed', show ? 'true' : 'false');
+        input.focus({ preventScroll: true });
+    });
+    wrap.appendChild(toggle);
+});
+
 document.querySelectorAll('form').forEach((form) => {
     const password = form.querySelector('input[name="password"]');
     const confirmation = form.querySelector('input[name="password_confirmation"]');

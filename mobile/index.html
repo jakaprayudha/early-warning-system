@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#0c1b2a">
+    <meta name="color-scheme" content="light">
+    <meta name="description" content="Pemantauan Early Warning System: cuaca, sungai, pasang surut, dan tornado.">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="EWS Monitor">
+    <meta name="app-build" content="{{version}}">
+    <title>EWS Monitor</title>
+    <link rel="manifest" href="/?page=mobile-asset&amp;f=manifest.webmanifest">
+    <link rel="icon" type="image/svg+xml" href="{{asset:icons/icon.svg}}">
+    <link rel="apple-touch-icon" href="{{asset:icons/apple-touch-icon.png}}">
+    <link rel="stylesheet" href="{{asset:app.css}}">
+    <script src="{{asset:app.js}}" defer></script>
+</head>
+<body>
+    <div class="app" id="app" data-state="loading">
+        <header class="topbar">
+            <button class="icon-btn back-btn" id="backBtn" type="button" aria-label="Kembali" hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+            </button>
+            <div class="topbar-title">
+                <span class="topbar-kicker" id="topKicker">Early Warning System</span>
+                <h1 id="topTitle">EWS Monitor</h1>
+            </div>
+            <button class="icon-btn" id="refreshBtn" type="button" aria-label="Muat ulang data">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5"/></svg>
+            </button>
+        </header>
+
+        <div class="netbar" id="netbar" hidden></div>
+
+        <main class="view" id="view" tabindex="-1">
+            <div class="splash">
+                <div class="splash-logo" aria-hidden="true"></div>
+                <p>Memuat data pemantauan…</p>
+            </div>
+        </main>
+
+        <nav class="tabbar" id="tabbar" aria-label="Navigasi utama">
+            <a href="#/" data-tab="home">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg>
+                <span>Beranda</span>
+            </a>
+            <a href="#/ews" data-tab="ews">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18h3V9H4zm6.5 0h3V5h-3zM17 18h3v-6h-3z"/></svg>
+                <span>EWS</span>
+            </a>
+            <a href="#/alerts" data-tab="alerts">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9.5 17h-19zM12 10v4m0 3v.01"/></svg>
+                <span>Peringatan</span>
+                <b class="tab-badge" id="alertBadge" hidden></b>
+            </a>
+            <a href="#/map" data-tab="map">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21zm0-9a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z"/></svg>
+                <span>Peta</span>
+            </a>
+            <a href="#/account" data-tab="account">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm-8 9a8 8 0 0 1 16 0"/></svg>
+                <span>Akun</span>
+            </a>
+        </nav>
+
+        <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+    </div>
+</body>
+</html>

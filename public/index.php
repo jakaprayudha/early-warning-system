@@ -46,6 +46,7 @@ require dirname(__DIR__) . '/app/ews_access.php';
 require dirname(__DIR__) . '/app/field_access.php';
 require dirname(__DIR__) . '/app/views.php';
 require dirname(__DIR__) . '/app/landing_views.php';
+require dirname(__DIR__) . '/app/mobile.php';
 
 header('X-Content-Type-Options: nosniff');
 header('X-Frame-Options: DENY');
@@ -82,6 +83,11 @@ $allowedPages = [
     'tide-monitor',
     'api-tornado-feed',
     'tornado-monitor',
+    'mobile',
+    'mobile-asset',
+    'mobile-sw',
+    'mobile-api',
+    'mobile-login',
     'logout',
 ];
 if (!is_string($page) || !in_array($page, $allowedPages, true)) {
@@ -93,6 +99,16 @@ if ($page === 'api-ingest') {
 }
 if ($page === 'wa-webhook') {
     handle_wa_webhook();
+}
+// Aplikasi mobile (PWA): kerangka, aset, dan service worker tidak bergantung pada sesi.
+if ($page === 'mobile') {
+    render_mobile_shell();
+}
+if ($page === 'mobile-asset') {
+    serve_mobile_asset();
+}
+if ($page === 'mobile-sw') {
+    serve_mobile_service_worker();
 }
 if ($page === 'logout' && $_SERVER['REQUEST_METHOD'] !== 'POST') {
     redirect_to('/?page=login');
@@ -116,6 +132,17 @@ if ($page === 'logout' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $_SESSION = [];
     session_regenerate_id(true);
     flash('message', 'Anda telah keluar.');
+    redirect_to('/?page=login');
+}
+
+if ($page === 'mobile-api') {
+    handle_mobile_api($user);
+}
+if ($page === 'mobile-login') {
+    if ($user !== null && $user['status'] === 'active') {
+        redirect_to('/?page=mobile');
+    }
+    $_SESSION['after_login'] = '/?page=mobile';
     redirect_to('/?page=login');
 }
 
@@ -1532,6 +1559,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $page !== 'logout') {
                 $signedIn = signed_in_user();
                 $next = $_SESSION['after_login'] ?? null;
                 unset($_SESSION['after_login']);
+                if ($next === '/?page=mobile') {
+                    redirect_to($next);
+                }
                 if (is_string($next) && preg_match('#^/\?page=sensor-detail&code=[A-Za-z0-9._%~-]{1,60}$#', $next) === 1) {
                     redirect_to($next);
                 }

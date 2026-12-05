@@ -1,0 +1,24 @@
+{
+    "id": "/?page=mobile",
+    "name": "EWS Monitor — Early Warning System",
+    "short_name": "EWS Monitor",
+    "description": "Pemantauan EWS cuaca, sungai, pasang surut, dan tornado secara realtime.",
+    "lang": "id",
+    "start_url": "/?page=mobile&source=pwa",
+    "scope": "/?page=mobile",
+    "display": "standalone",
+    "orientation": "portrait",
+    "background_color": "#0c1b2a",
+    "theme_color": "#0c1b2a",
+    "categories": ["weather", "utilities"],
+    "icons": [
+        { "src": "/?page=mobile-asset&f=icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+        { "src": "/?page=mobile-asset&f=icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+        { "src": "/?page=mobile-asset&f=icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+        { "src": "/?page=mobile-asset&f=icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+    ],
+    "shortcuts": [
+        { "name": "Peringatan", "url": "/?page=mobile#/alerts" },
+        { "name": "Peta EWS", "url": "/?page=mobile#/map" }
+    ]
+}

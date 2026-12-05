@@ -1,0 +1,1228 @@
+/* EWS Monitor — aplikasi mobile (PWA) untuk pemantauan EWS.
+ * Hanya pemantauan: tidak ada pengelolaan master data. Data diambil dari:
+ *   /?page=mobile-api&action=catalog  → pengguna, jenis EWS, stasiun, ambang
+ *   /?page=api-{jenis}-feed            → pembacaan terbaru tiap stasiun (dan riwayat hari ini per stasiun)
+ * Semua elemen dibuat lewat DOM (tanpa innerHTML berisi data) dan tanpa gaya inline (CSP self). */
+(() => {
+    'use strict';
+
+    const CACHE_KEY = 'ews.mobile.cache.v1';
+    const PREF_KEY = 'ews.mobile.prefs.v1';
+    const LEVELS = ['normal', 'watch', 'alert', 'warning'];
+    const RANK = { offline: 0, stale: 0, normal: 1, watch: 2, alert: 3, warning: 4 };
+    const LEVEL_LABEL = { normal: 'Normal', watch: 'Waspada', alert: 'Siaga', warning: 'Awas', stale: 'Data terlambat', offline: 'Tidak ada data' };
+    const TREND = {
+        NAIK: 'Naik', TURUN: 'Turun', STABIL: 'Stabil', rising: 'Naik', falling: 'Turun', steady: 'Stabil', TIDAK_ADA_DATA: '—',
+    };
+    const DECIMALS = { 'mm/jam': 1, cm: 1, m: 2, 'km/jam': 1 };
+    const TYPE_ICON = {
+        weather: 'M7 16a4 4 0 1 1 .9-7.9A5.5 5.5 0 0 1 18.5 10 3.5 3.5 0 0 1 18 17H7M8 19l-1 2m5-2-1 2m5-2-1 2',
+        river: 'M3 8c2 0 2-2 4.5-2S10 8 12 8s2.5-2 4.5-2S19 8 21 8M3 13c2 0 2-2 4.5-2s2.5 2 4.5 2 2.5-2 4.5-2 2.5 2 4.5 2M3 18c2 0 2-2 4.5-2s2.5 2 4.5 2 2.5-2 4.5-2 2.5 2 4.5 2',
+        tide: 'M8 3v8m-3-3 3 3 3-3m5 3V3m-3 3 3-3 3 3M3 17c2 0 2-2 4.5-2s2.5 2 4.5 2 2.5-2 4.5-2 2.5 2 4.5 2',
+        tornado: 'M3 5h18M5 9h14M7 13h10M9 17h6m-4 4h2',
+    };
+    // Parameter tambahan yang ditampilkan di halaman detail tiap jenis EWS.
+    const EXTRA = {
+        weather: [
+            ['rain_total_mm', 'Hujan hari ini', 'mm', 1],
+            ['temperature_c', 'Suhu', '°C', 1],
+            ['humidity_pct', 'Kelembapan', '%', 0],
+            ['wind_kmh', 'Angin', 'km/jam', 1, 'wind_direction'],
+            ['pressure_hpa', 'Tekanan', 'hPa', 1],
+        ],
+        river: [
+            ['change_1h_cm', 'Perubahan 1 jam', 'cm', 1, null, true],
+            ['trend', 'Tren', '', null],
+            ['sensor_distance_cm', 'Jarak sensor', 'cm', 1],
+        ],
+        tide: [
+            ['change_1h_m', 'Perubahan 1 jam', 'm', 3, null, true],
+            ['trend', 'Tren', '', null],
+            ['sensor_distance_m', 'Jarak sensor', 'm', 3],
+        ],
+        tornado: [
+            ['change_1h_kmh', 'Perubahan 1 jam', 'km/jam', 1, null, true],
+            ['wind_direction', 'Arah angin', '', null],
+            ['temperature_c', 'Suhu', '°C', 1],
+            ['humidity_pct', 'Kelembapan', '%', 0],
+            ['pressure_hpa', 'Tekanan', 'hPa', 1],
+            ['rain_mm', 'Curah hujan', 'mm', 1],
+            ['lightning_count', 'Jumlah petir', '', 0],
+            ['lightning_distance', 'Jarak petir', 'km', 1],
+        ],
+    };
+
+    const state = {
+        catalog: null,      // respons mobile-api
+        feeds: {},          // jenis → { rows: {kode: baris}, at: ISO, error: bool }
+        lastOk: null,       // waktu pemuatan berhasil terakhir (ms)
+        loading: false,
+        auth: 'unknown',    // unknown | ok | login | forbidden
+        known: {},          // jenis:kode → level terakhir (untuk deteksi kenaikan level)
+        detail: null,       // { key, rows, at } riwayat stasiun yang sedang dibuka
+        installPrompt: null,
+        timer: null,
+        animateNext: false, // paksa animasi masuk pada render berikutnya
+        screen: null,       // layar terakhir yang dirender
+    };
+    const REDUCED = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const prefs = Object.assign({ refresh: 120, notify: false, mapType: 'all' }, readJSON(PREF_KEY) || {});
+
+    // ------------------------------------------------------------ utilitas
+
+    function readJSON(key) {
+        try {
+            return JSON.parse(localStorage.getItem(key) || 'null');
+        } catch (error) {
+            return null;
+        }
+    }
+    function writeJSON(key, value) {
+        try {
+            localStorage.setItem(key, JSON.stringify(value));
+        } catch (error) {
+            // penyimpanan penuh / mode privat: abaikan
+        }
+    }
+
+    // Pembuat elemen: h('div', {class: 'x', onclick: fn}, 'teks', anak, ...)
+    function h(tag, attrs, ...children) {
+        const node = document.createElement(tag);
+        for (const [key, value] of Object.entries(attrs || {})) {
+            if (value === null || value === undefined || value === false) continue;
+            if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
+            else if (key === 'class') node.className = value;
+            else node.setAttribute(key, value === true ? '' : value);
+        }
+        append(node, children);
+        return node;
+    }
+    function append(node, children) {
+        for (const child of children.flat(Infinity)) {
+            if (child === null || child === undefined || child === false) continue;
+            node.appendChild(typeof child === 'object' ? child : document.createTextNode(String(child)));
+        }
+        return node;
+    }
+    function svg(tag, attrs, ...children) {
+        const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+        for (const [key, value] of Object.entries(attrs || {})) {
+            if (value !== null && value !== undefined) node.setAttribute(key, value);
+        }
+        children.flat().forEach((child) => child && node.appendChild(typeof child === 'object' ? child : document.createTextNode(String(child))));
+        return node;
+    }
+    function icon(path) {
+        return svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, svg('path', { d: path }));
+    }
+
+    function fmt(value, decimals) {
+        if (value === null || value === undefined || value === '' || Number.isNaN(Number(value))) return '—';
+        return Number(value).toLocaleString('id-ID', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+    }
+    function fmtSigned(value, decimals) {
+        if (value === null || value === undefined || Number.isNaN(Number(value))) return '—';
+        return (Number(value) > 0 ? '+' : '') + fmt(value, decimals);
+    }
+    function clock(iso) {
+        if (!iso) return '—';
+        const date = new Date(iso);
+        return Number.isNaN(date.getTime()) ? '—' : date.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+    }
+    function ago(iso) {
+        if (!iso) return 'belum ada data';
+        const minutes = Math.round((Date.now() - Date.parse(iso)) / 60000);
+        if (Number.isNaN(minutes)) return '—';
+        if (minutes < 1) return 'baru saja';
+        if (minutes < 60) return minutes + ' mnt lalu';
+        if (minutes < 1440) return Math.floor(minutes / 60) + ' jam lalu';
+        return Math.floor(minutes / 1440) + ' hari lalu';
+    }
+    function initials(name) {
+        return String(name || '?').trim().split(/\s+/).slice(0, 2).map((part) => part[0] || '').join('').toUpperCase() || '?';
+    }
+
+    // ------------------------------------------------------------ status level
+
+    function compare(value, threshold) {
+        switch (threshold.op) {
+            case '>': return value > threshold.value;
+            case '<': return value < threshold.value;
+            case '<=': return value <= threshold.value;
+            default: return value >= threshold.value;
+        }
+    }
+    function levelOf(value, thresholds) {
+        let level = 'normal';
+        for (const severity of ['watch', 'alert', 'warning']) {
+            if (thresholds && thresholds[severity] && compare(value, thresholds[severity])) level = severity;
+        }
+        return level;
+    }
+
+    // Status satu stasiun dari baris feed terbaru (offline / terlambat / normal…awas).
+    function statusOf(type, station) {
+        const row = (state.feeds[type.code] && state.feeds[type.code].rows[station.code]) || null;
+        const observedAt = row && row.observed_at ? row.observed_at : null;
+        const raw = row ? row[type.metric] : null;
+        const value = raw === null || raw === undefined || raw === '' ? null : Number(raw);
+        if (!observedAt) return { level: 'offline', value: null, observedAt: null, row };
+        const ageMinutes = (Date.now() - Date.parse(observedAt)) / 60000;
+        const measured = value === null ? null : levelOf(value, station.thresholds);
+        if (ageMinutes > (state.catalog.stale_minutes || 15)) {
+            return { level: 'stale', measured, value, observedAt, row };
+        }
+        if (value === null) {
+            // Cuaca: intensitas hujan kosong berarti belum ada kenaikan akumulasi → tidak hujan.
+            return type.code === 'weather' ? { level: 'normal', value: 0, observedAt, row } : { level: 'offline', value: null, observedAt, row };
+        }
+        return { level: measured, value, observedAt, row };
+    }
+
+    function allStations() {
+        const list = [];
+        for (const type of (state.catalog ? state.catalog.types : [])) {
+            for (const station of type.stations) {
+                list.push({ type, station, status: statusOf(type, station) });
+            }
+        }
+        return list;
+    }
+    function worst(items) {
+        return items.reduce((best, item) => (RANK[item.status.level] > RANK[best] ? item.status.level : best), 'normal');
+    }
+    function findStation(typeCode, code) {
+        const type = state.catalog && state.catalog.types.find((item) => item.code === typeCode);
+        const station = type && type.stations.find((item) => item.code === code);
+        return type && station ? { type, station } : null;
+    }
+    function valueText(type, status) {
+        return fmt(status.value, DECIMALS[type.unit] ?? 1);
+    }
+    function chip(level, text) {
+        return h('span', { class: 'chip lv lv-' + level }, text || LEVEL_LABEL[level]);
+    }
+
+    // Radar mini (gaya landing page): sapuan berputar dan titik stasiun sesuai posisi & level.
+    function radar(items, size) {
+        const box = h('div', { class: 'radar' + (size ? ' radar-' + size : ''), 'aria-hidden': 'true' },
+            h('span', { class: 'radar-ring radar-ring-1' }),
+            h('span', { class: 'radar-ring radar-ring-2' }),
+            h('span', { class: 'radar-ring radar-ring-3' }),
+            h('span', { class: 'radar-axis radar-axis-x' }),
+            h('span', { class: 'radar-axis radar-axis-y' }),
+            h('span', { class: 'radar-sweep' }));
+        const located = items.filter((item) => item.station && item.station.lat !== null && item.station.lng !== null);
+        if (!located.length) return box;
+        const lats = located.map((item) => item.station.lat);
+        const lngs = located.map((item) => item.station.lng);
+        const midLat = (Math.max(...lats) + Math.min(...lats)) / 2;
+        const midLng = (Math.max(...lngs) + Math.min(...lngs)) / 2;
+        const span = Math.max(Math.max(...lats) - Math.min(...lats), Math.max(...lngs) - Math.min(...lngs), 0.01);
+        located.slice(0, 40).forEach((item, index) => {
+            let dx = (item.station.lng - midLng) / span;
+            let dy = (midLat - item.station.lat) / span;
+            const dist = Math.hypot(dx, dy);
+            if (dist > 0.5) {
+                dx = (dx / dist) * 0.5;
+                dy = (dy / dist) * 0.5;
+            }
+            const level = item.status.level;
+            const dot = h('span', { class: 'radar-dot lv lv-' + level + (RANK[level] >= RANK.watch ? ' is-hot' : '') });
+            dot.style.left = (50 + dx * 76) + '%';
+            dot.style.top = (50 + dy * 76) + '%';
+            dot.style.setProperty('--d', ((index * 0.37) % 2.4).toFixed(2) + 's');
+            box.appendChild(dot);
+        });
+        return box;
+    }
+    // Contoh titik untuk layar login (tanpa data pengguna).
+    function demoRadar() {
+        const demo = [[0.3, -0.25, 'normal'], [0.62, 0.2, 'watch'], [0.42, 0.62, 'normal'], [-0.4, 0.3, 'alert'], [-0.2, -0.5, 'normal'], [0.1, 0.05, 'warning']];
+        return radar(demo.map(([x, y, level]) => ({ station: { lat: -y, lng: x }, status: { level } })), 'lg');
+    }
+
+    // Angka bergulir naik (count-up) saat tampilan dibuka.
+    function countUp(node, target, decimals, suffixNode) {
+        if (REDUCED || !Number.isFinite(target)) return;
+        const start = performance.now();
+        const duration = 900;
+        const frame = (now) => {
+            const t = Math.min(1, (now - start) / duration);
+            const eased = 1 - Math.pow(1 - t, 3);
+            node.firstChild.nodeValue = fmt(target * eased, decimals);
+            if (t < 1) requestAnimationFrame(frame);
+        };
+        node.firstChild.nodeValue = fmt(0, decimals);
+        requestAnimationFrame(frame);
+    }
+
+    // ------------------------------------------------------------ data
+
+    async function getJSON(url) {
+        const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } });
+        if (response.status === 401) {
+            const error = new Error('unauthorized');
+            error.auth = 'login';
+            throw error;
+        }
+        if (response.status === 403 && url.includes('mobile-api')) {
+            const error = new Error('forbidden');
+            error.auth = 'forbidden';
+            throw error;
+        }
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        return response.json();
+    }
+
+    function restoreCache() {
+        const cache = readJSON(CACHE_KEY);
+        if (!cache || !cache.catalog) return false;
+        state.catalog = cache.catalog;
+        state.feeds = cache.feeds || {};
+        state.lastOk = cache.lastOk || null;
+        state.known = cache.known || {};
+        state.auth = 'ok';
+        return true;
+    }
+    function saveCache() {
+        writeJSON(CACHE_KEY, { catalog: state.catalog, feeds: state.feeds, lastOk: state.lastOk, known: state.known });
+    }
+    function clearCache() {
+        localStorage.removeItem(CACHE_KEY);
+        state.catalog = null;
+        state.feeds = {};
+        state.known = {};
+        state.lastOk = null;
+        state.detail = null;
+    }
+
+    async function load(manual) {
+        if (state.loading) return;
+        state.loading = true;
+        refreshBtn.classList.add('spinning');
+        app.classList.add('is-loading');
+        try {
+            const catalog = await getJSON('/?page=mobile-api&action=catalog');
+            const firstLoad = state.catalog === null || state.catalog.user.email !== catalog.user.email;
+            if (firstLoad && state.catalog !== null) clearCache();
+            state.catalog = catalog;
+            state.auth = 'ok';
+            const results = await Promise.allSettled(catalog.types.map((type) => getJSON(type.feed)));
+            let failed = 0;
+            catalog.types.forEach((type, index) => {
+                const result = results[index];
+                if (result.status === 'fulfilled' && Array.isArray(result.value.stations)) {
+                    const rows = {};
+                    result.value.stations.forEach((row) => { rows[row.code] = row; });
+                    state.feeds[type.code] = { rows, at: result.value.generated_at || new Date().toISOString(), error: false };
+                } else {
+                    failed += 1;
+                    state.feeds[type.code] = Object.assign({ rows: {}, at: null }, state.feeds[type.code] || {}, { error: true });
+                }
+            });
+            state.lastOk = Date.now();
+            detectChanges(firstLoad);
+            saveCache();
+            setNet(failed ? 'Sebagian data sensor gagal dimuat (' + failed + ' jenis EWS). Menampilkan data terakhir.' : null, failed > 0);
+            if (manual) toast('Data diperbarui ' + clock(new Date().toISOString()));
+        } catch (error) {
+            if (error.auth) {
+                state.auth = error.auth;
+                if (error.auth === 'login') clearCache();
+            } else {
+                setNet(navigator.onLine
+                    ? 'Server tidak dapat dihubungi. Menampilkan data terakhir' + (state.lastOk ? ' (' + clock(new Date(state.lastOk).toISOString()) + ')' : '') + '.'
+                    : 'Anda sedang luring. Menampilkan data terakhir' + (state.lastOk ? ' (' + clock(new Date(state.lastOk).toISOString()) + ')' : '') + '.', true);
+            }
+        } finally {
+            state.loading = false;
+            refreshBtn.classList.remove('spinning');
+            app.classList.remove('is-loading');
+            render();
+            if (state.detail && state.auth === 'ok') loadDetail(false);
+        }
+    }
+
+    // Beri tahu bila level stasiun naik ke Waspada/Siaga/Awas sejak pemuatan sebelumnya.
+    function detectChanges(firstLoad) {
+        const raised = [];
+        for (const item of allStations()) {
+            const key = item.type.code + ':' + item.station.code;
+            const level = item.status.level;
+            if (!(level in RANK) || level === 'stale' || level === 'offline') continue;
+            const before = state.known[key];
+            if (!firstLoad && before && RANK[level] > RANK[before] && RANK[level] >= RANK.watch) raised.push(item);
+            state.known[key] = level;
+        }
+        updateBadge();
+        if (!raised.length) return;
+        raised.sort((a, b) => RANK[b.status.level] - RANK[a.status.level]);
+        const top = raised[0];
+        const text = LEVEL_LABEL[top.status.level].toUpperCase() + ' · ' + top.station.name + ' (' + valueText(top.type, top.status) + ' ' + top.type.unit + ')'
+            + (raised.length > 1 ? ' dan ' + (raised.length - 1) + ' stasiun lain' : '');
+        toast(text, top.status.level);
+        if (navigator.vibrate) navigator.vibrate(top.status.level === 'warning' ? [300, 120, 300, 120, 300] : [200]);
+        if (prefs.notify && 'Notification' in window && Notification.permission === 'granted' && navigator.serviceWorker) {
+            navigator.serviceWorker.ready.then((registration) => {
+                raised.slice(0, 3).forEach((item) => registration.showNotification(
+                    LEVEL_LABEL[item.status.level] + ' — ' + item.type.label,
+                    {
+                        body: item.station.name + ': ' + item.type.metric_label + ' ' + valueText(item.type, item.status) + ' ' + item.type.unit + ' (' + clock(item.status.observedAt) + ')',
+                        tag: 'ews-' + item.type.code + '-' + item.station.code,
+                        renotify: true,
+                        icon: '/?page=mobile-asset&f=icons/icon-192.png',
+                        badge: '/?page=mobile-asset&f=icons/icon-192.png',
+                        data: { url: '/?page=mobile#/s/' + item.type.code + '/' + encodeURIComponent(item.station.code) },
+                    }
+                ));
+            }).catch(() => {});
+        }
+    }
+
+    function updateBadge() {
+        const count = state.catalog ? allStations().filter((item) => RANK[item.status.level] >= RANK.watch).length : 0;
+        alertBadge.hidden = count === 0;
+        alertBadge.textContent = count > 99 ? '99+' : String(count);
+    }
+
+    async function loadDetail(showSpinner) {
+        const target = state.detail;
+        if (!target) return;
+        const found = findStation(target.type, target.code);
+        if (!found) return;
+        if (showSpinner) refreshBtn.classList.add('spinning');
+        try {
+            const feed = await getJSON(found.type.feed + '&code=' + encodeURIComponent(target.code) + '&history=1');
+            if (state.detail !== target) return;
+            target.rows = Array.isArray(feed.history) ? feed.history : (Array.isArray(feed.data) ? feed.data : []);
+            target.at = Date.now();
+            target.error = false;
+            if (feed.latest && state.feeds[found.type.code]) {
+                state.feeds[found.type.code].rows[target.code] = Object.assign({ code: target.code }, feed.latest);
+            }
+        } catch (error) {
+            if (state.detail === target) target.error = true;
+            if (error.auth) {
+                state.auth = error.auth;
+                clearCache();
+            }
+        } finally {
+            if (showSpinner) refreshBtn.classList.remove('spinning');
+            if (state.detail === target || state.auth !== 'ok') render();
+        }
+    }
+
+    function schedule() {
+        clearInterval(state.timer);
+        state.timer = setInterval(() => {
+            if (!document.hidden && state.auth === 'ok') load(false);
+        }, Math.max(30, prefs.refresh) * 1000);
+    }
+
+    // ------------------------------------------------------------ kerangka
+
+    const app = document.getElementById('app');
+    const view = document.getElementById('view');
+    const topTitle = document.getElementById('topTitle');
+    const topKicker = document.getElementById('topKicker');
+    const backBtn = document.getElementById('backBtn');
+    const refreshBtn = document.getElementById('refreshBtn');
+    const netbar = document.getElementById('netbar');
+    const toastBox = document.getElementById('toast');
+    const alertBadge = document.getElementById('alertBadge');
+    const tabbar = document.getElementById('tabbar');
+    let toastTimer = null;
+    let cleanup = null;
+
+    function toast(text, level) {
+        toastBox.textContent = text;
+        toastBox.className = 'toast' + (level ? ' lv lv-' + level : '');
+        toastBox.hidden = true;
+        void toastBox.offsetWidth;
+        toastBox.hidden = false;
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => { toastBox.hidden = true; }, level && RANK[level] >= RANK.alert ? 8000 : 3500);
+    }
+    function setNet(text, isError) {
+        netbar.hidden = !text;
+        netbar.textContent = text || '';
+        netbar.classList.toggle('error', Boolean(isError) && navigator.onLine);
+    }
+    function setTop(title, kicker, back) {
+        topTitle.textContent = title;
+        topKicker.textContent = kicker || 'Early Warning System';
+        backBtn.hidden = !back;
+        backBtn.dataset.target = back || '';
+        document.title = title + ' · EWS Monitor';
+    }
+    function setTab(tab) {
+        tabbar.querySelectorAll('a').forEach((link) => link.classList.toggle('is-active', link.dataset.tab === tab));
+    }
+
+    function route() {
+        const parts = (location.hash.replace(/^#\/?/, '') || '').split('/').map((part) => decodeURIComponent(part));
+        return { name: parts[0] || 'home', args: parts.slice(1) };
+    }
+
+    function render() {
+        // Animasi masuk hanya saat layar berganti (rute/login/memuat), bukan saat data diperbarui.
+        const screen = state.auth === 'login' || state.auth === 'forbidden' ? 'login' : (!state.catalog ? 'loading' : 'ready' + location.hash);
+        const animate = !REDUCED && (state.animateNext || screen !== state.screen);
+        state.screen = screen;
+        state.animateNext = false;
+        renderView();
+        view.classList.toggle('is-entering', animate);
+        if (!animate) return;
+        // Muncul bertahap (fade-up) seperti bagian landing page.
+        const blocks = view.querySelectorAll(':scope > *, :scope > .login > *, .type-grid > *, .list > *, .metrics > *, .hero-counts > *, .settings > *');
+        let index = 0;
+        blocks.forEach((node) => {
+            if (node.classList.contains('list') || node.classList.contains('type-grid') || node.classList.contains('metrics') || node.classList.contains('login')) return;
+            node.classList.add('rv');
+            node.style.setProperty('--i', String(Math.min(index, 14)));
+            index += 1;
+        });
+        view.querySelectorAll('[data-count]').forEach((node) => countUp(node, Number(node.dataset.count), Number(node.dataset.decimals || 0)));
+        clearTimeout(render.timer);
+        render.timer = setTimeout(() => view.classList.remove('is-entering'), 1800);
+    }
+
+    function renderView() {
+        if (cleanup) {
+            cleanup();
+            cleanup = null;
+        }
+        view.classList.remove('no-pad');
+        view.replaceChildren();
+        if (state.auth === 'login' || state.auth === 'forbidden') {
+            app.dataset.state = 'login';
+            setTop('EWS Monitor', null, null);
+            setNet(null);
+            return renderLogin(state.auth === 'forbidden');
+        }
+        if (!state.catalog) {
+            app.dataset.state = 'loading';
+            return append(view, [h('div', { class: 'splash' }, demoRadar(), h('p', null, 'Memuat data pemantauan…'))]);
+        }
+        app.dataset.state = 'ready';
+        updateBadge();
+        const { name, args } = route();
+        if (name !== 's') state.detail = null;
+        switch (name) {
+            case 'ews': return renderEws(args[0]);
+            case 's': return renderDetail(args[0], args[1]);
+            case 'alerts': return renderAlerts();
+            case 'map': return renderMap();
+            case 'account': return renderAccount();
+            default: return renderHome();
+        }
+    }
+
+    // ------------------------------------------------------------ login
+
+    function renderLogin(forbidden) {
+        append(view, [h('div', { class: 'login' },
+            h('div', { class: 'login-visual' }, demoRadar(), h('img', { class: 'login-logo', src: '/?page=mobile-asset&f=icons/icon-192.png', alt: '' })),
+            h('p', { class: 'live-pill' }, h('span', { class: 'live-dot' }), 'Sistem peringatan dini terpadu'),
+            h('div', null,
+                h('h2', null, forbidden ? 'Akses monitoring belum tersedia' : h('span', null, 'Pantau EWS ', h('em', null, 'dari genggaman'))),
+                h('p', null, forbidden
+                    ? 'Akun Anda belum memiliki izin melihat data pemantauan. Hubungi administrator sistem.'
+                    : 'Masuk dengan akun EWS Anda untuk melihat kondisi stasiun cuaca, sungai, pasang surut, dan tornado secara realtime.')),
+            forbidden ? null : h('ul', null,
+                h('li', null, 'Status Normal, Waspada, Siaga, Awas tiap stasiun'),
+                h('li', null, 'Grafik pembacaan hari ini & peta lokasi'),
+                h('li', null, 'Pemberitahuan saat level naik')),
+            h('div', null,
+                forbidden
+                    ? h('button', { class: 'btn btn-danger', type: 'button', onclick: logout }, 'Keluar')
+                    : h('a', { class: 'btn', href: '/?page=mobile-login' }, 'Masuk'),
+                forbidden ? null : h('a', { class: 'btn btn-ghost', href: '/?page=signup' }, 'Daftar akun petugas / desa'))
+        )]);
+    }
+
+    // ------------------------------------------------------------ beranda
+
+    function renderHome() {
+        setTab('home');
+        const user = state.catalog.user;
+        setTop('Ringkasan', 'Halo, ' + user.name.split(' ')[0], null);
+        const items = allStations();
+        const top = worst(items);
+        const counts = { warning: 0, alert: 0, watch: 0, normal: 0, late: 0 };
+        items.forEach((item) => {
+            if (item.status.level in counts) counts[item.status.level] += 1;
+            else counts.late += 1;
+        });
+        const headline = !items.length ? 'Belum ada stasiun' : (top === 'normal' ? 'Semua aman' : LEVEL_LABEL[top]);
+        append(view, [
+            h('section', { class: 'hero lv lv-' + top },
+                h('span', { class: 'hero-grid', 'aria-hidden': 'true' }),
+                h('span', { class: 'hero-glow hero-glow-a', 'aria-hidden': 'true' }),
+                h('span', { class: 'hero-glow hero-glow-b', 'aria-hidden': 'true' }),
+                h('div', { class: 'hero-main' },
+                    h('div', { class: 'hero-copy' },
+                        h('p', { class: 'live-pill' }, h('span', { class: 'live-dot' }), 'Live · ' + items.length + ' stasiun'),
+                        h('p', { class: 'hero-status' }, h('em', null, headline)),
+                        h('p', { class: 'hero-sub' }, (counts.late ? counts.late + ' tanpa data terbaru · ' : '') + 'Diperbarui ' + (state.lastOk ? ago(new Date(state.lastOk).toISOString()) : '—'))),
+                    radar(items)),
+                h('div', { class: 'hero-counts' },
+                    ['warning', 'alert', 'watch', 'normal'].map((level) => h('div', { class: 'hero-count lv lv-' + level + (counts[level] && level !== 'normal' ? ' is-hot' : '') },
+                        h('b', { 'data-count': counts[level] }, String(counts[level])), h('span', null, LEVEL_LABEL[level]))))),
+            h('h2', { class: 'section-title' }, 'Jenis EWS'),
+            h('div', { class: 'type-grid' }, state.catalog.types.map(typeCard)),
+        ]);
+        if (!state.catalog.types.length) {
+            append(view, [h('div', { class: 'card empty' }, 'Belum ada EWS yang ditetapkan untuk akun Anda.')]);
+        }
+        const attention = items.filter((item) => RANK[item.status.level] >= RANK.watch)
+            .sort((a, b) => RANK[b.status.level] - RANK[a.status.level]);
+        append(view, [
+            h('h2', { class: 'section-title' }, 'Perlu perhatian', h('small', null, attention.length ? attention.length + ' stasiun' : '')),
+            attention.length
+                ? h('div', { class: 'list' }, attention.slice(0, 8).map(stationRow))
+                : h('div', { class: 'card empty' }, 'Tidak ada stasiun berstatus Waspada, Siaga, atau Awas.'),
+        ]);
+    }
+
+    function typeCard(type) {
+        const items = type.stations.map((station) => ({ type, station, status: statusOf(type, station) }));
+        const top = worst(items);
+        const late = items.filter((item) => item.status.level === 'stale' || item.status.level === 'offline').length;
+        return h('a', { class: 'card type-card lv lv-' + top, href: '#/ews/' + type.code },
+            h('div', { class: 'type-row' },
+                h('span', { class: 'type-icon' }, icon(TYPE_ICON[type.code])),
+                chip(top, items.length ? LEVEL_LABEL[top] : '—')),
+            h('div', null,
+                h('h3', null, type.short),
+                h('p', null, items.length + ' stasiun' + (late ? ' · ' + late + ' tanpa data' : ''))));
+    }
+
+    function stationRow(item) {
+        const { type, station, status } = item;
+        const levelClass = status.level === 'stale' && status.measured ? status.measured : status.level;
+        return h('a', { class: 'card station lv lv-' + levelClass, href: '#/s/' + type.code + '/' + encodeURIComponent(station.code) },
+            h('span', { class: 'station-name' }, station.name),
+            h('span', { class: 'station-value' },
+                h('b', { 'data-count': status.level === 'offline' || status.value === null ? null : status.value, 'data-decimals': DECIMALS[type.unit] ?? 1 }, status.level === 'offline' ? '—' : valueText(type, status), status.level === 'offline' ? null : h('small', null, type.unit)),
+                chip(status.level)),
+            h('span', { class: 'station-meta' }, type.short + ' · ' + shortRegion(station) + ' · ' + ago(status.observedAt)));
+    }
+    // Wilayah ringkas: bagian terakhir jalur wilayah (mis. kecamatan).
+    function shortRegion(station) {
+        const parts = String(station.region || '').split('›').map((part) => part.trim()).filter(Boolean);
+        return parts.length ? parts[parts.length - 1] : station.code;
+    }
+
+    // ------------------------------------------------------------ daftar EWS
+
+    function renderEws(typeCode) {
+        setTab('ews');
+        const types = state.catalog.types;
+        const type = types.find((item) => item.code === typeCode) || types[0];
+        if (!type) {
+            setTop('EWS', null, null);
+            return append(view, [h('div', { class: 'card empty' }, 'Belum ada EWS yang ditetapkan untuk akun Anda.')]);
+        }
+        setTop(type.label, type.stations.length + ' stasiun · ' + type.metric_label, null);
+        const list = h('div', { class: 'list' });
+        const fill = (query) => {
+            const q = query.trim().toLowerCase();
+            const items = type.stations
+                .filter((station) => !q || (station.name + ' ' + station.code + ' ' + station.region).toLowerCase().includes(q))
+                .map((station) => ({ type, station, status: statusOf(type, station) }))
+                .sort((a, b) => RANK[b.status.level] - RANK[a.status.level] || a.station.name.localeCompare(b.station.name, 'id'));
+            list.replaceChildren(...(items.length ? items.map(stationRow) : [h('div', { class: 'card empty' }, q ? 'Tidak ada stasiun yang cocok.' : 'Belum ada stasiun aktif.')]));
+        };
+        const input = h('input', { type: 'search', placeholder: 'Cari stasiun atau wilayah…', 'aria-label': 'Cari stasiun', oninput: (event) => fill(event.target.value) });
+        append(view, [
+            types.length > 1 ? h('div', { class: 'segmented' }, types.map((item) => h('a', { href: '#/ews/' + item.code, class: item === type ? 'is-active' : null }, item.short))) : null,
+            type.stations.length > 5 ? h('div', { class: 'search' }, input) : null,
+            state.feeds[type.code] && state.feeds[type.code].error ? h('p', { class: 'muted' }, 'Data sensor ' + type.short + ' gagal dimuat; menampilkan data terakhir.') : null,
+            list,
+        ]);
+        fill('');
+    }
+
+    // ------------------------------------------------------------ detail stasiun
+
+    function renderDetail(typeCode, code) {
+        setTab('ews');
+        const found = findStation(typeCode, code);
+        if (!found) {
+            setTop('Stasiun', null, '#/ews');
+            return append(view, [h('div', { class: 'card empty' }, 'Stasiun tidak ditemukan atau bukan bagian dari akses Anda.')]);
+        }
+        const { type, station } = found;
+        const key = type.code + ':' + station.code;
+        if (!state.detail || state.detail.key !== key) {
+            state.detail = { key, type: type.code, code: station.code, rows: null, at: null, error: false };
+            loadDetail(false);
+        }
+        const status = statusOf(type, station);
+        const row = status.row || {};
+        const decimals = DECIMALS[type.unit] ?? 1;
+        setTop(station.name, type.label + ' · ' + station.code, '#/ews/' + type.code);
+
+        const reading = h('section', { class: 'reading lv lv-' + (status.level === 'stale' && status.measured ? status.measured : status.level) },
+            h('div', { class: 'reading-top' },
+                h('span', { class: 'reading-label' }, type.metric_label),
+                chip(status.level)),
+            h('p', { class: 'reading-value', 'data-count': status.level === 'offline' || status.value === null ? null : status.value, 'data-decimals': decimals }, status.level === 'offline' ? '—' : valueText(type, status), h('small', null, type.unit)),
+            h('div', { class: 'reading-sub' },
+                h('span', null, 'Pembacaan ', h('b', null, clock(status.observedAt)), ' (' + ago(status.observedAt) + ')'),
+                row.trend && TREND[row.trend] && row.trend !== 'TIDAK_ADA_DATA' ? h('span', null, 'Tren ', h('b', null, TREND[row.trend])) : null),
+            thresholdScale(type, station, status));
+
+        const extras = (EXTRA[type.code] || []).map(([field, label, unit, dec, suffixField, signed]) => {
+            let text = row[field];
+            if (field === 'trend') text = TREND[text] || '—';
+            else if (dec !== null) text = signed ? fmtSigned(text, dec) : fmt(text, dec);
+            else text = text || '—';
+            return h('div', { class: 'card metric' },
+                h('span', null, label),
+                h('b', null, text),
+                unit && text !== '—' ? h('small', null, unit) : null,
+                suffixField && row[suffixField] ? h('small', null, ' ' + row[suffixField]) : null);
+        });
+
+        const detail = state.detail;
+        const rows = (detail.rows || []).filter((item) => item[type.metric] !== null && item[type.metric] !== undefined);
+        const chartCard = h('section', { class: 'card chart-card' },
+            h('div', { class: 'chart-head' }, h('b', null, type.metric_label + ' hari ini'), h('span', null, type.unit)));
+        if (detail.rows === null) chartCard.appendChild(h('p', { class: 'empty' }, detail.error ? 'Riwayat gagal dimuat.' : 'Memuat riwayat…'));
+        else if (rows.length < 2) chartCard.appendChild(h('p', { class: 'empty' }, 'Belum cukup data hari ini untuk grafik.'));
+        else chartCard.appendChild(lineChart(rows, type, station, decimals));
+
+        const recent = rows.slice(-12).reverse();
+        append(view, [
+            reading,
+            extras.length ? h('h2', { class: 'section-title' }, 'Parameter lain') : null,
+            extras.length ? h('div', { class: 'metrics' }, extras) : null,
+            h('h2', { class: 'section-title' }, 'Grafik', h('small', null, rows.length ? rows.length + ' pembacaan' : '')),
+            chartCard,
+            recent.length ? h('h2', { class: 'section-title' }, 'Pembacaan terakhir') : null,
+            recent.length ? h('div', { class: 'card' }, h('table', { class: 'table' },
+                h('thead', null, h('tr', null, h('th', null, 'Waktu'), h('th', { class: 'num' }, type.unit), h('th', { class: 'num' }, 'Status'))),
+                h('tbody', null, recent.map((item) => {
+                    const value = Number(item[type.metric]);
+                    const level = levelOf(value, station.thresholds);
+                    return h('tr', null,
+                        h('td', null, clock(item.observed_at)),
+                        h('td', { class: 'num' }, fmt(value, decimals)),
+                        h('td', { class: 'num' }, chip(level)));
+                })))) : null,
+            h('h2', { class: 'section-title' }, 'Lokasi'),
+            h('div', { class: 'card metric metric-wide' },
+                h('span', null, 'Wilayah'), h('b', null, station.region || '—'),
+                station.lat !== null ? h('p', { class: 'muted' }, fmt(station.lat, 5) + ', ' + fmt(station.lng, 5)) : null),
+            h('div', { class: 'section-title' }),
+            station.lat !== null ? h('a', { class: 'btn btn-ghost', href: '#/map/' + type.code + '/' + encodeURIComponent(station.code) }, 'Lihat di peta') : null,
+            h('a', { class: 'btn btn-ghost', href: station.web_url }, 'Buka monitor lengkap (web)'),
+        ]);
+    }
+
+    // Skala ambang: Normal | Waspada | Siaga | Awas dengan penanda nilai saat ini.
+    function thresholdScale(type, station, status) {
+        const th = station.thresholds || {};
+        const marks = ['watch', 'alert', 'warning'].filter((severity) => th[severity]);
+        if (!marks.length) {
+            return h('p', { class: 'muted scale' }, 'Ambang peringatan belum diatur untuk stasiun ini.');
+        }
+        const decimals = DECIMALS[type.unit] ?? 1;
+        const values = marks.map((severity) => th[severity].value);
+        const low = Math.min(0, ...values);
+        const high = values[values.length - 1] + (values[values.length - 1] - (values.length > 1 ? values[0] : low)) / Math.max(1, values.length - 1);
+        // Posisi penanda: tiap segmen selebar 1/4 skala, interpolasi linier di dalam segmen.
+        const bounds = [low, ...values, Math.max(high, values[values.length - 1] + 1)];
+        let position = null;
+        if (status.value !== null && status.level !== 'offline') {
+            const v = status.value;
+            const segments = bounds.length - 1;
+            let index = segments - 1;
+            for (let i = 0; i < segments; i += 1) {
+                if (v < bounds[i + 1]) {
+                    index = i;
+                    break;
+                }
+            }
+            const span = bounds[index + 1] - bounds[index] || 1;
+            const within = Math.max(0, Math.min(1, (v - bounds[index]) / span));
+            position = ((index + within) / segments) * 100;
+        }
+        const segClasses = ['normal', ...marks];
+        const marker = h('span');
+        const wrap = h('div', { class: 'scale' },
+            h('div', { class: 'scale-bar' }, segClasses.map((level) => h('i', { class: 'seg-' + level }))),
+            h('div', { class: 'scale-marker' }, position === null ? null : marker),
+            h('div', { class: 'scale-legend' },
+                segClasses.map((level, index) => h('span', null,
+                    h('b', null, LEVEL_LABEL[level]),
+                    index === 0 ? '< ' + fmt(values[0], decimals) : (th[level].op === '>' ? '> ' : '≥ ') + fmt(th[level].value, decimals)))));
+        if (position !== null) marker.style.left = Math.max(2, Math.min(98, position)) + '%';
+        wrap.querySelector('.scale-legend').style.gridTemplateColumns = 'repeat(' + segClasses.length + ', 1fr)';
+        return wrap;
+    }
+
+    // Grafik garis riwayat hari ini dengan garis ambang dan kursor sentuh.
+    function lineChart(rows, type, station, decimals) {
+        const W = 340;
+        const H = 190;
+        const pad = { l: 38, r: 10, t: 10, b: 24 };
+        const points = rows.map((row) => ({ t: Date.parse(row.observed_at), v: Number(row[type.metric]), row }))
+            .filter((point) => !Number.isNaN(point.t) && !Number.isNaN(point.v));
+        const t0 = points[0].t;
+        const t1 = Math.max(points[points.length - 1].t, t0 + 60000);
+        let min = Math.min(...points.map((point) => point.v));
+        let max = Math.max(...points.map((point) => point.v));
+        const span0 = Math.max(max - min, Math.abs(max) * 0.05, 0.1);
+        const ths = ['watch', 'alert', 'warning'].filter((severity) => station.thresholds && station.thresholds[severity])
+            .map((severity) => ({ severity, value: station.thresholds[severity].value }))
+            .filter((item) => item.value >= min - span0 * 1.5 && item.value <= max + span0 * 1.5);
+        ths.forEach((item) => {
+            min = Math.min(min, item.value);
+            max = Math.max(max, item.value);
+        });
+        const margin = Math.max((max - min) * 0.08, 0.05);
+        min -= margin;
+        max += margin;
+        if (type.code !== 'tide' && min < 0 && Math.min(...points.map((point) => point.v)) >= 0) min = 0;
+        const x = (t) => pad.l + ((t - t0) / (t1 - t0)) * (W - pad.l - pad.r);
+        const y = (v) => pad.t + (1 - (v - min) / (max - min)) * (H - pad.t - pad.b);
+
+        const axisDecimals = Math.max(0, Math.min(3, Math.ceil(-Math.log10((max - min) / 3))));
+        const chart = svg('svg', { class: 'chart', viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': 'Grafik ' + type.metric_label });
+        for (let i = 0; i <= 3; i += 1) {
+            const value = min + ((max - min) * i) / 3;
+            chart.appendChild(svg('line', { class: 'grid', x1: pad.l, x2: W - pad.r, y1: y(value), y2: y(value) }));
+            chart.appendChild(svg('text', { class: 'axis', x: pad.l - 6, y: y(value) + 3, 'text-anchor': 'end' }, fmt(value, axisDecimals)));
+        }
+        const hours = (t1 - t0) / 3600000;
+        const step = (hours > 12 ? 4 : hours > 6 ? 2 : 1) * 3600000;
+        for (let t = Math.ceil(t0 / step) * step; t <= t1; t += step) {
+            chart.appendChild(svg('text', { class: 'axis', x: x(t), y: H - 6, 'text-anchor': 'middle' }, new Date(t).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })));
+        }
+        ths.forEach((item) => chart.appendChild(svg('line', { class: 'th th-' + item.severity, x1: pad.l, x2: W - pad.r, y1: y(item.value), y2: y(item.value) })));
+        const path = points.map((point, index) => (index ? 'L' : 'M') + x(point.t).toFixed(1) + ' ' + y(point.v).toFixed(1)).join(' ');
+        // Garis tergambar perlahan saat grafik stasiun pertama kali tampil.
+        const firstDraw = !REDUCED && state.detail && !state.detail.drawn;
+        if (state.detail) state.detail.drawn = true;
+        chart.appendChild(svg('path', { class: 'area' + (firstDraw ? ' draw' : ''), d: path + ' L' + x(points[points.length - 1].t).toFixed(1) + ' ' + (H - pad.b) + ' L' + x(points[0].t).toFixed(1) + ' ' + (H - pad.b) + ' Z' }));
+        chart.appendChild(svg('path', { class: 'line' + (firstDraw ? ' draw' : ''), d: path, pathLength: firstDraw ? 1 : null }));
+        const cursor = svg('line', { class: 'cursor', y1: pad.t, y2: H - pad.b, visibility: 'hidden' });
+        const dot = svg('circle', { class: 'dot', r: 4.5, visibility: 'hidden' });
+        chart.appendChild(cursor);
+        chart.appendChild(dot);
+
+        const last = points[points.length - 1];
+        const tip = h('div', { class: 'chart-tip' });
+        const showTip = (point) => {
+            cursor.setAttribute('x1', x(point.t));
+            cursor.setAttribute('x2', x(point.t));
+            dot.setAttribute('cx', x(point.t));
+            dot.setAttribute('cy', y(point.v));
+            cursor.setAttribute('visibility', 'visible');
+            dot.setAttribute('visibility', 'visible');
+            tip.replaceChildren(clock(new Date(point.t).toISOString()) + ' · ', h('b', null, fmt(point.v, decimals) + ' ' + type.unit), ' · ' + LEVEL_LABEL[levelOf(point.v, station.thresholds)]);
+        };
+        const onMove = (event) => {
+            const box = chart.getBoundingClientRect();
+            const t = t0 + ((((event.clientX - box.left) / box.width) * W - pad.l) / (W - pad.l - pad.r)) * (t1 - t0);
+            let best = points[0];
+            for (const point of points) if (Math.abs(point.t - t) < Math.abs(best.t - t)) best = point;
+            showTip(best);
+        };
+        chart.addEventListener('pointerdown', onMove);
+        chart.addEventListener('pointermove', onMove);
+        const wrap = h('div', null, chart, tip);
+        showTip(last);
+        return wrap;
+    }
+
+    // ------------------------------------------------------------ peringatan
+
+    function renderAlerts() {
+        setTab('alerts');
+        setTop('Peringatan', 'Status level saat ini', null);
+        const items = allStations();
+        const active = items.filter((item) => RANK[item.status.level] >= RANK.watch)
+            .sort((a, b) => RANK[b.status.level] - RANK[a.status.level] || a.station.name.localeCompare(b.station.name, 'id'));
+        const late = items.filter((item) => item.status.level === 'stale' || item.status.level === 'offline');
+        const alertItem = (item) => h('a', { class: 'card alert-item lv lv-' + (item.status.level === 'stale' ? 'stale' : item.status.level), href: '#/s/' + item.type.code + '/' + encodeURIComponent(item.station.code) },
+            h('span', { class: 'alert-dot' }),
+            h('span', { class: 'alert-body' },
+                h('b', null, item.station.name),
+                h('span', null, item.type.label + ' · ' + LEVEL_LABEL[item.status.level] + ' · ' + ago(item.status.observedAt))),
+            h('span', { class: 'alert-value' }, item.status.level === 'offline' ? '—' : valueText(item.type, item.status) + ' ' + item.type.unit));
+        append(view, [
+            h('h2', { class: 'section-title' }, 'Level peringatan aktif', h('small', null, String(active.length))),
+            active.length ? h('div', { class: 'list' }, active.map(alertItem)) : h('div', { class: 'card empty' }, 'Semua stasiun dalam kondisi Normal.'),
+            h('h2', { class: 'section-title' }, 'Gangguan data', h('small', null, String(late.length))),
+            late.length ? h('div', { class: 'list' }, late.map(alertItem)) : h('div', { class: 'card empty' }, 'Semua stasiun mengirim data terbaru.'),
+            h('p', { class: 'muted install-hint' }, 'Data dianggap terlambat bila pembacaan terakhir lebih dari ' + (state.catalog.stale_minutes || 15) + ' menit lalu.'),
+        ]);
+    }
+
+    // ------------------------------------------------------------ peta
+
+    function renderMap() {
+        setTab('map');
+        setTop('Peta EWS', 'Lokasi & status stasiun', null);
+        view.classList.add('no-pad');
+        const { args } = route();
+        const focus = args.length >= 2 ? args[0] + ':' + args[1] : null;
+        if (focus) prefs.mapType = 'all';
+        const TILE = 256;
+        const wrap = h('div', { class: 'map-wrap' });
+        const tileLayer = h('div', { class: 'map-tiles' });
+        const markerLayer = h('div', { class: 'map-markers' });
+        const sheet = h('div', { class: 'map-sheet', hidden: true });
+        const tiles = new Map();
+        const markers = new Map();
+        const map = { lat: -2.5, lng: 118, zoom: 5 };
+        let selected = null;
+
+        const types = state.catalog.types;
+        const filter = h('div', { class: 'segmented map-filter' },
+            [{ code: 'all', short: 'Semua' }, ...types].map((type) => h('button', {
+                type: 'button',
+                class: prefs.mapType === type.code ? 'is-active' : null,
+                onclick: () => {
+                    prefs.mapType = type.code;
+                    writeJSON(PREF_KEY, prefs);
+                    render();
+                },
+            }, type.short)));
+        const points = allStations().filter((item) => item.station.lat !== null && item.station.lng !== null
+            && (prefs.mapType === 'all' || item.type.code === prefs.mapType));
+
+        const lngToX = (lng) => (lng + 180) / 360;
+        const latToY = (lat) => {
+            const s = Math.sin((Math.max(-85, Math.min(85, lat)) * Math.PI) / 180);
+            return 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI);
+        };
+        const xToLng = (x) => x * 360 - 180;
+        const yToLat = (y) => (Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180) / Math.PI;
+        const world = () => TILE * 2 ** map.zoom;
+        const size = () => ({ w: wrap.clientWidth, h: wrap.clientHeight });
+        const project = (lat, lng) => {
+            const { w, h: hh } = size();
+            return { x: (lngToX(lng) - lngToX(map.lng)) * world() + w / 2, y: (latToY(lat) - latToY(map.lat)) * world() + hh / 2 };
+        };
+
+        const draw = () => {
+            const { w, h: hh } = size();
+            if (!w || !hh) return;
+            const z = Math.round(map.zoom);
+            const count = 2 ** z;
+            const scale = TILE * count;
+            const originX = lngToX(map.lng) * scale - w / 2;
+            const originY = latToY(map.lat) * scale - hh / 2;
+            const needed = new Set();
+            for (let tx = Math.floor(originX / TILE); tx <= Math.floor((originX + w) / TILE); tx += 1) {
+                for (let ty = Math.max(0, Math.floor(originY / TILE)); ty <= Math.min(count - 1, Math.floor((originY + hh) / TILE)); ty += 1) {
+                    const key = z + '/' + tx + '/' + ty;
+                    needed.add(key);
+                    let tile = tiles.get(key);
+                    if (!tile) {
+                        tile = document.createElement('img');
+                        tile.alt = '';
+                        tile.draggable = false;
+                        tile.decoding = 'async';
+                        tile.referrerPolicy = 'origin-when-cross-origin';
+                        tile.className = 'map-tile';
+                        tile.addEventListener('error', () => tile.classList.add('failed'));
+                        tile.src = 'https://tile.openstreetmap.org/' + z + '/' + (((tx % count) + count) % count) + '/' + ty + '.png';
+                        tileLayer.appendChild(tile);
+                        tiles.set(key, tile);
+                    }
+                    tile.style.transform = 'translate(' + (tx * TILE - originX) + 'px,' + (ty * TILE - originY) + 'px)';
+                }
+            }
+            tiles.forEach((tile, key) => {
+                if (!needed.has(key)) {
+                    tile.remove();
+                    tiles.delete(key);
+                }
+            });
+            points.forEach((item) => {
+                const position = project(item.station.lat, item.station.lng);
+                markers.get(item).style.transform = 'translate(' + position.x.toFixed(1) + 'px,' + position.y.toFixed(1) + 'px)';
+            });
+        };
+
+        const setZoom = (zoom, ax, ay) => {
+            const next = Math.max(3, Math.min(18, Math.round(zoom)));
+            if (next === map.zoom) return;
+            const { w, h: hh } = size();
+            const px = ax ?? w / 2;
+            const py = ay ?? hh / 2;
+            const anchorX = lngToX(map.lng) + (px - w / 2) / world();
+            const anchorY = latToY(map.lat) + (py - hh / 2) / world();
+            map.zoom = next;
+            map.lng = xToLng(anchorX - (px - w / 2) / world());
+            map.lat = yToLat(anchorY - (py - hh / 2) / world());
+            draw();
+        };
+
+        const fit = () => {
+            const { w, h: hh } = size();
+            if (!points.length) return draw();
+            const xs = points.map((item) => lngToX(item.station.lng));
+            const ys = points.map((item) => latToY(item.station.lat));
+            const spanX = Math.max(...xs) - Math.min(...xs);
+            const spanY = Math.max(...ys) - Math.min(...ys);
+            let zoom = 15;
+            while (zoom > 3 && (spanX * TILE * 2 ** zoom > w - 80 || spanY * TILE * 2 ** zoom > hh - 200)) zoom -= 1;
+            map.zoom = zoom;
+            map.lng = xToLng((Math.max(...xs) + Math.min(...xs)) / 2);
+            map.lat = yToLat((Math.max(...ys) + Math.min(...ys)) / 2);
+            draw();
+        };
+
+        const select = (item) => {
+            selected = item;
+            markers.forEach((marker, key) => marker.classList.toggle('is-selected', key === item));
+            if (!item) {
+                sheet.hidden = true;
+                return;
+            }
+            const { type, station, status } = item;
+            sheet.replaceChildren(
+                h('div', { class: 'type-row' }, h('span', { class: 'muted' }, type.label), chip(status.level)),
+                h('h3', null, station.name),
+                h('p', null, (station.region || station.code) + ' · ' + type.metric_label + ' ' + (status.level === 'offline' ? '—' : valueText(type, status) + ' ' + type.unit) + ' · ' + ago(status.observedAt)),
+                h('a', { class: 'btn', href: '#/s/' + type.code + '/' + encodeURIComponent(station.code) }, 'Lihat detail'));
+            sheet.hidden = false;
+        };
+
+        points.forEach((item) => {
+            const level = item.status.level === 'stale' && item.status.measured ? 'stale' : item.status.level;
+            const marker = h('button', {
+                type: 'button',
+                class: 'map-marker lv lv-' + level,
+                'aria-label': item.station.name + ' — ' + LEVEL_LABEL[item.status.level],
+                onclick: (event) => {
+                    event.stopPropagation();
+                    select(item);
+                },
+            });
+            marker.style.setProperty('--i', String(Math.min(markers.size, 30)));
+            markers.set(item, marker);
+            markerLayer.appendChild(marker);
+        });
+
+        // Geser & cubit (pinch) dengan Pointer Events.
+        const pointers = new Map();
+        let pinch = null;
+        let moved = false;
+        wrap.addEventListener('pointerdown', (event) => {
+            if (event.target.closest('.map-controls, .map-sheet, .map-filter, .map-marker')) return;
+            wrap.setPointerCapture(event.pointerId);
+            pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+            moved = false;
+            if (pointers.size === 2) {
+                const [a, b] = [...pointers.values()];
+                pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y), zoom: map.zoom };
+            }
+        });
+        wrap.addEventListener('pointermove', (event) => {
+            const last = pointers.get(event.pointerId);
+            if (!last) return;
+            const current = { x: event.clientX, y: event.clientY };
+            pointers.set(event.pointerId, current);
+            if (pointers.size === 2 && pinch) {
+                const [a, b] = [...pointers.values()];
+                const ratio = Math.hypot(a.x - b.x, a.y - b.y) / pinch.dist;
+                const box = wrap.getBoundingClientRect();
+                const target = pinch.zoom + Math.log2(ratio);
+                if (Math.abs(target - map.zoom) >= 0.75) setZoom(target, (a.x + b.x) / 2 - box.left, (a.y + b.y) / 2 - box.top);
+                moved = true;
+                return;
+            }
+            const dx = current.x - last.x;
+            const dy = current.y - last.y;
+            if (Math.abs(dx) + Math.abs(dy) > 1) moved = true;
+            map.lng = xToLng(lngToX(map.lng) - dx / world());
+            map.lat = yToLat(latToY(map.lat) - dy / world());
+            draw();
+        });
+        const release = (event) => {
+            pointers.delete(event.pointerId);
+            if (pointers.size < 2) pinch = null;
+        };
+        wrap.addEventListener('pointerup', (event) => {
+            release(event);
+            if (!moved && !event.target.closest('.map-controls, .map-sheet, .map-filter, .map-marker')) select(null);
+        });
+        wrap.addEventListener('pointercancel', release);
+        wrap.addEventListener('wheel', (event) => {
+            event.preventDefault();
+            const box = wrap.getBoundingClientRect();
+            setZoom(map.zoom + (event.deltaY < 0 ? 1 : -1), event.clientX - box.left, event.clientY - box.top);
+        }, { passive: false });
+        let lastTap = 0;
+        wrap.addEventListener('pointerup', (event) => {
+            if (event.target.closest('.map-controls, .map-sheet, .map-filter, .map-marker') || moved) return;
+            const now = Date.now();
+            if (now - lastTap < 300) {
+                const box = wrap.getBoundingClientRect();
+                setZoom(map.zoom + 1, event.clientX - box.left, event.clientY - box.top);
+            }
+            lastTap = now;
+        });
+
+        append(wrap, [
+            tileLayer,
+            markerLayer,
+            types.length > 1 ? filter : null,
+            h('div', { class: 'map-controls' },
+                h('button', { type: 'button', 'aria-label': 'Perbesar', onclick: () => setZoom(map.zoom + 1) }, '+'),
+                h('button', { type: 'button', 'aria-label': 'Perkecil', onclick: () => setZoom(map.zoom - 1) }, '−'),
+                h('button', { type: 'button', 'aria-label': 'Tampilkan semua stasiun', onclick: fit }, '⤢')),
+            h('div', { class: 'map-attrib' }, '© OpenStreetMap'),
+            sheet,
+        ]);
+        view.appendChild(wrap);
+        if (!points.length) {
+            sheet.replaceChildren(h('p', null, 'Belum ada stasiun dengan koordinat untuk ditampilkan.'));
+            sheet.hidden = false;
+        }
+        fit();
+        const target = focus && points.find((item) => item.type.code + ':' + item.station.code === focus);
+        if (target) {
+            map.zoom = Math.max(map.zoom, 13);
+            map.lat = target.station.lat;
+            map.lng = target.station.lng;
+            draw();
+            select(target);
+        }
+        const onResize = () => draw();
+        window.addEventListener('resize', onResize);
+        cleanup = () => window.removeEventListener('resize', onResize);
+    }
+
+    // ------------------------------------------------------------ akun
+
+    function renderAccount() {
+        setTab('account');
+        setTop('Akun', 'Pengaturan aplikasi', null);
+        const user = state.catalog.user;
+        const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+        const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
+        const notifySupported = 'Notification' in window && 'serviceWorker' in navigator;
+        const notifyOn = prefs.notify && notifySupported && Notification.permission === 'granted';
+
+        const refreshSelect = h('select', {
+            'aria-label': 'Interval pembaruan',
+            onchange: (event) => {
+                prefs.refresh = Number(event.target.value);
+                writeJSON(PREF_KEY, prefs);
+                schedule();
+                toast('Data diperbarui tiap ' + event.target.selectedOptions[0].textContent);
+            },
+        }, [[60, '1 menit'], [120, '2 menit'], [300, '5 menit'], [600, '10 menit']].map(([value, label]) => h('option', { value, selected: prefs.refresh === value }, label)));
+
+        append(view, [
+            h('section', { class: 'card profile' },
+                h('span', { class: 'avatar' }, initials(user.name)),
+                h('div', null, h('b', null, user.name), h('span', null, user.email), h('span', null, user.role + (user.point_restricted ? ' · akses titik EWS' : '')))),
+            h('h2', { class: 'section-title' }, 'Aplikasi'),
+            h('div', { class: 'card settings' },
+                h('label', { class: 'setting' }, h('span', null, 'Perbarui data otomatis', h('small', null, 'Saat aplikasi terbuka')), refreshSelect),
+                h('button', {
+                    type: 'button',
+                    class: 'setting',
+                    disabled: !notifySupported,
+                    onclick: toggleNotify,
+                }, h('span', null, 'Pemberitahuan kenaikan level', h('small', null, notifySupported
+                    ? (Notification.permission === 'denied' ? 'Diblokir di pengaturan browser' : 'Muncul saat aplikasi aktif / di latar belakang')
+                    : 'Tidak didukung perangkat ini')), h('span', { class: 'switch' + (notifyOn ? ' on' : '') })),
+                standalone ? h('div', { class: 'setting' }, h('span', null, 'Aplikasi terpasang', h('small', null, 'Berjalan sebagai aplikasi di perangkat ini'))) : null),
+            !standalone && state.installPrompt ? h('button', { class: 'btn', type: 'button', onclick: install, 'data-gap': '' }, 'Pasang aplikasi di layar utama') : null,
+            !standalone && !state.installPrompt ? h('p', { class: 'install-hint' }, isIos
+                ? 'Pasang di iPhone/iPad: buka di Safari, ketuk tombol Bagikan, lalu pilih "Tambahkan ke Layar Utama".'
+                : 'Pasang aplikasi: buka menu browser (⋮) lalu pilih "Instal aplikasi" atau "Tambahkan ke layar utama".') : null,
+            h('h2', { class: 'section-title' }, 'Akun'),
+            h('a', { class: 'btn btn-ghost', href: state.catalog.links.security }, 'Keamanan akun & sesi perangkat'),
+            h('a', { class: 'btn btn-ghost', href: state.catalog.links.web }, 'Buka versi web lengkap'),
+            h('button', { class: 'btn btn-danger', type: 'button', onclick: logout }, 'Keluar'),
+            h('p', { class: 'version' }, 'EWS Monitor · build ' + (document.querySelector('meta[name="app-build"]') || {}).content),
+        ]);
+    }
+
+    async function toggleNotify() {
+        if (!('Notification' in window)) return;
+        if (prefs.notify && Notification.permission === 'granted') {
+            prefs.notify = false;
+        } else {
+            const permission = Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission;
+            prefs.notify = permission === 'granted';
+            if (!prefs.notify) toast('Izin pemberitahuan ditolak. Aktifkan di pengaturan browser.');
+            else toast('Pemberitahuan aktif saat level stasiun naik.');
+        }
+        writeJSON(PREF_KEY, prefs);
+        render();
+    }
+
+    async function install() {
+        if (!state.installPrompt) return;
+        state.installPrompt.prompt();
+        await state.installPrompt.userChoice.catch(() => null);
+        state.installPrompt = null;
+        render();
+    }
+
+    async function logout() {
+        try {
+            await fetch('/?page=logout', { method: 'POST', credentials: 'same-origin', redirect: 'manual' });
+        } catch (error) {
+            // tetap hapus data lokal
+        }
+        clearCache();
+        state.auth = 'login';
+        location.hash = '#/';
+        render();
+    }
+
+    // ------------------------------------------------------------ mulai
+
+    backBtn.addEventListener('click', () => {
+        location.hash = backBtn.dataset.target || '#/';
+    });
+    refreshBtn.addEventListener('click', () => {
+        load(true);
+    });
+    window.addEventListener('hashchange', () => {
+        render();
+        view.focus({ preventScroll: true });
+        window.scrollTo(0, 0);
+    });
+    window.addEventListener('online', () => load(false));
+    window.addEventListener('offline', () => setNet('Anda sedang luring. Menampilkan data terakhir.', false));
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && state.auth === 'ok' && (!state.lastOk || Date.now() - state.lastOk > prefs.refresh * 1000)) load(false);
+    });
+    window.addEventListener('beforeinstallprompt', (event) => {
+        event.preventDefault();
+        state.installPrompt = event;
+        if (route().name === 'account') render();
+    });
+    window.addEventListener('appinstalled', () => {
+        state.installPrompt = null;
+        toast('EWS Monitor terpasang di layar utama.');
+    });
+    // Perbarui label "x mnt lalu" tanpa memuat ulang data.
+    setInterval(() => {
+        if (!document.hidden && state.auth === 'ok' && ['home', 'alerts'].includes(route().name)) render();
+    }, 60000);
+
+    if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('/?page=mobile-sw', { scope: '/?page=mobile' }).catch(() => {});
+    }
+
+    if (restoreCache()) render();
+    load(false);
+    schedule();
+})();

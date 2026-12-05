@@ -116,7 +116,11 @@ function render_page(
         HTML;
     } elseif ($page === 'reset-password') {
         $form = $token === ''
-            ? '<p class="invalid-link">Tautan reset tidak valid atau sudah kedaluwarsa.</p><p class="switch"><a href="/?page=forgot-password">Minta tautan reset baru</a></p>'
+            ? '<div class="auth-state" role="alert"><span class="auth-state-icon" aria-hidden="true">!</span>'
+                . '<strong>Tautan tidak berlaku</strong>'
+                . '<p class="invalid-link">Tautan reset tidak valid atau sudah kedaluwarsa. Tautan hanya bisa dipakai sekali dan berlaku terbatas.</p>'
+                . '<a class="auth-button" href="/?page=forgot-password">Minta tautan reset baru</a></div>'
+                . '<p class="switch"><a href="/?page=login">← Kembali ke halaman masuk</a></p>'
             : <<<HTML
                 <form method="post" action="/?page=reset-password">
                     <input type="hidden" name="csrf_token" value="{$csrf}">
@@ -131,12 +135,16 @@ function render_page(
     } else {
         $form = '';
     }
+    // Datang dari aplikasi mobile (PWA): tombol kembali menuju aplikasi, bukan portal.
+    $fromApp = ($_SESSION['after_login'] ?? null) === '/?page=mobile';
+    $backUrl = $fromApp ? '/?page=mobile' : '/?page=home';
+    $backLabel = $fromApp ? 'Kembali ke aplikasi' : 'Kembali ke portal';
     ?>
     <!doctype html>
     <html lang="id">
     <head>
         <meta charset="utf-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
         <meta name="theme-color" content="#0c1b2a">
         <title><?= e($title) ?> · EWS</title>
         <link rel="stylesheet" href="<?= e(asset_url('styles.css')) ?>">
@@ -144,7 +152,7 @@ function render_page(
         <script src="<?= e(asset_url('app.js')) ?>" defer></script>
     </head>
     <body>
-    <main class="auth-layout">
+    <main class="auth-layout auth-<?= e($page) ?>">
         <section class="brand-panel" aria-label="Tentang Early Warning System">
             <a class="brand" href="/?page=home" aria-label="EWS beranda">
                 <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
@@ -163,7 +171,7 @@ function render_page(
             <div class="contour contour-two"></div>
         </section>
         <section class="form-panel">
-            <a class="back-to-portal" href="/?page=home"><span aria-hidden="true">←</span> Kembali ke portal</a>
+            <a class="back-to-portal" href="<?= e($backUrl) ?>"><span aria-hidden="true">←</span> <?= e($backLabel) ?></a>
             <div class="mobile-brand"><span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span> EWS</div>
             <div class="form-wrap">
                 <div class="form-heading">
