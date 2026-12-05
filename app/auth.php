@@ -63,6 +63,13 @@ function signed_in_user(): ?array
         unset($_SESSION['user_id']);
         return null;
     }
+    // Sesi yang dikeluarkan dari halaman Keamanan akun / Sesi & perangkat berakhir di sini.
+    if (function_exists('login_session_guard') && !login_session_guard((int) $user['id'])) {
+        $_SESSION = [];
+        session_regenerate_id(true);
+        flash('message', 'Sesi ini telah dikeluarkan dari perangkat lain. Silakan masuk kembali.');
+        return null;
+    }
 
     return $user;
 }
@@ -76,7 +83,8 @@ function sign_in(int $userId): void
     unset($_SESSION['csrf_token']);
 }
 
-// Catat aktivitas login/sesi ke log audit (sumber "Login & sesi"), beserta alamat IP dan browser.
+// Catat aktivitas login/sesi ke log audit (sumber "Login & sesi"), beserta alamat IP dan browser;
+// untuk login/login gagal juga perangkat, sistem operasi, dan perkiraan lokasi (login_sessions.php).
 // $userId: akun yang bersangkutan (null bila email tidak terdaftar).
 function record_auth_event(?int $userId, string $action, array $details = [], string $reason = ''): void
 {
@@ -90,9 +98,9 @@ function record_auth_event(?int $userId, string $action, array $details = [], st
             'target' => $userId,
             'action' => 'auth.' . $action,
             'details' => json_encode($details + [
-                'ip' => (string) ($_SERVER['REMOTE_ADDR'] ?? ''),
-                'browser' => mb_substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 200),
-            ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE),
+                'ip' => function_exists('client_ip') ? client_ip() : (string) ($_SERVER['REMOTE_ADDR'] ?? ''),
+                'browser' => mb_substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 300),
+            ] + (in_array($action, ['login', 'login_failed'], true) && function_exists('request_device_summary') ? request_device_summary() : []), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE),
             'reason' => $reason,
             'now' => time(),
         ]);
