@@ -1425,3 +1425,71 @@ body.lp-sim-open { overflow: hidden; }
 @media (max-width: 760px) {
     .mail-test-form { grid-template-columns: 1fr; }
 }
+
+/* Notifikasi email (menu Administrasi) */
+.notify-settings .hazard-create-panel { margin-top: 16px; }
+.notify-status { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 28px; padding: 18px 20px; }
+.notify-status dl { display: flex; flex-wrap: wrap; gap: 12px 28px; margin: 0; }
+.notify-status dt { color: #929da0; font-size: 10px; }
+.notify-status dd { margin: 4px 0 0; color: #314751; font-size: 12px; font-weight: 650; }
+.notify-master { display: flex; align-items: flex-start; gap: 12px; margin: 0; cursor: pointer; }
+.notify-master input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--teal-dark); }
+.notify-master strong { display: block; color: #17352d; font-size: 13px; }
+.notify-master small { display: block; margin-top: 4px; color: #6b7b80; font-size: 11px; line-height: 1.5; }
+.notify-settings .hazard-types-section { margin-top: 22px; }
+.notify-hazards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.notify-hazard { padding: 16px 18px; }
+.notify-hazard header { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.notify-toggle { display: flex; align-items: center; gap: 9px; margin: 0; cursor: pointer; color: #17352d; font-size: 13px; }
+.notify-toggle input { width: 16px; height: 16px; margin: 0; accent-color: var(--teal-dark); }
+.notify-count { color: #8a979d; font-size: 10px; white-space: nowrap; }
+.notify-thresholds { margin: 0 0 10px; color: #536671; font-size: 11px; line-height: 1.6; }
+.notify-thresholds small { color: #8a979d; }
+.notify-thresholds .notify-warn { color: #a13e3a; }
+.notify-sensors { display: grid; gap: 5px; margin: 0 0 12px; padding: 10px 12px; list-style: none; border-radius: 7px; background: #f7faf9; }
+.notify-sensors li { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: #314751; font-size: 11px; }
+.notify-chip { flex: 0 0 auto; padding: 2px 8px; border-radius: 999px; font-size: 10px; font-style: normal; font-weight: 700; white-space: nowrap; }
+.notify-chip.level-normal { background: #e8f7f1; color: #1f9d72; }
+.notify-chip.level-watch { background: #fdf6dc; color: #9a7505; }
+.notify-chip.level-alert { background: #fdeedd; color: #c0640f; }
+.notify-chip.level-warning { background: #fbe7e5; color: #c0392b; }
+.notify-chip.offline { background: #eef1f3; color: #5b6770; }
+.notify-chip.muted { background: #eef1f3; color: #8a979d; }
+.notify-hazard-form { grid-template-columns: 1fr; }
+.notify-hazard-form .hazard-description { grid-column: auto; }
+.notify-groups { display: grid; gap: 6px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.notify-groups legend { margin-bottom: 6px; padding: 0; color: #536671; font-size: 10px; }
+.notify-groups label { display: flex; align-items: center; gap: 8px; color: #314751; font-size: 11px; cursor: pointer; }
+.notify-groups input { width: 14px; height: 14px; margin: 0; accent-color: var(--teal-dark); }
+.notify-groups small { color: #8a979d; }
+.notify-checks { display: grid; gap: 9px; margin-bottom: 16px; }
+.notify-checks label, .notify-inline { display: flex; align-items: center; gap: 9px; margin: 0; color: #314751; font-size: 12px; cursor: pointer; }
+.notify-checks input, .notify-inline input { width: 15px; height: 15px; margin: 0; accent-color: var(--teal-dark); }
+.notify-numbers { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; }
+.notify-inline { align-self: center; min-height: 38px; }
+.notify-save { position: sticky; bottom: 16px; z-index: 2; display: flex; justify-content: flex-end; margin-top: 16px; pointer-events: none; }
+.notify-save .save-button { pointer-events: auto; box-shadow: 0 6px 18px rgba(12, 27, 42, .18); }
+.notify-test { grid-template-columns: repeat(3, minmax(0, 1fr)) auto; align-items: end; }
+.notify-test-actions { display: flex; gap: 8px; }
+.notify-history { width: 100%; border-collapse: collapse; font-size: 11px; }
+.notify-history th { padding: 8px 10px; background: #f5f8f7; color: #6b7b80; font-size: 10px; text-align: left; }
+.notify-history td { padding: 9px 10px; border-top: 1px solid #edf1ef; color: #314751; vertical-align: top; }
+.notify-error { display: block; margin-top: 4px; color: #a13e3a; font-size: 10px; }
+@media (max-width: 1100px) {
+    .notify-hazards { grid-template-columns: 1fr; }
+    .notify-test { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 760px) {
+    .notify-numbers, .notify-test { grid-template-columns: 1fr; }
+}
+
+/* Panduan password SMTP (menu Integrasi email) */
+.smtp-guide { margin-top: 16px; padding: 4px 20px; }
+.smtp-guide > summary { padding: 14px 0; color: #17352d; font-size: 13px; font-weight: 650; cursor: pointer; }
+.smtp-guide-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; padding-bottom: 18px; }
+.smtp-guide-grid article { padding: 14px 16px; border: 1px solid #edf1ef; border-radius: 8px; background: #fbfcfc; }
+.smtp-guide-grid h3 { margin: 0 0 4px; color: #17352d; font-size: 12px; }
+.smtp-guide-grid .smtp-guide-server { margin: 0 0 8px; color: #24765e; font-size: 11px; font-weight: 650; }
+.smtp-guide-grid ol { margin: 0; padding-left: 18px; color: #536671; font-size: 11px; line-height: 1.7; }
+.smtp-guide-grid p { color: #6b7b80; font-size: 11px; line-height: 1.6; }
+@media (max-width: 900px) { .smtp-guide-grid { grid-template-columns: 1fr; } }

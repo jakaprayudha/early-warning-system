@@ -28,6 +28,8 @@ require dirname(__DIR__) . '/app/audit.php';
 require dirname(__DIR__) . '/app/audit_views.php';
 require_once dirname(__DIR__) . '/app/settings.php';
 require dirname(__DIR__) . '/app/settings_views.php';
+require dirname(__DIR__) . '/app/email_alerts.php';
+require dirname(__DIR__) . '/app/email_alerts_views.php';
 require dirname(__DIR__) . '/app/weather.php';
 require dirname(__DIR__) . '/app/weather_views.php';
 require dirname(__DIR__) . '/app/river.php';
@@ -706,6 +708,68 @@ if ($page === 'dashboard'
         flash('error', 'Nama kelompok sudah digunakan atau data masih terkait.');
     }
     redirect_to('/?page=dashboard&section=recipients');
+}
+if ($page === 'dashboard'
+    && ($_GET['section'] ?? '') === 'notifications'
+    && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (!user_has_permission($user, 'manage_access')) {
+        http_response_code(403);
+        render_access_denied();
+        exit;
+    }
+    if (!csrf_is_valid()) {
+        flash('error', 'Sesi formulir tidak valid. Muat ulang halaman lalu coba lagi.');
+        redirect_to('/?page=dashboard&section=notifications');
+    }
+    $actorId = (int) $user['id'];
+    try {
+        $action = post_value('action');
+        if ($action === 'test') {
+            $kind = post_value('kind');
+            $hazard = post_value('hazard');
+            if (!in_array($kind, ['up', 'down', 'normal', 'offline', 'online', 'digest'], true) || !isset(email_alert_hazards()[$hazard])) {
+                throw new InvalidArgumentException('Pilihan contoh email tidak valid.');
+            }
+            $sample = email_alert_sample($kind, $hazard, email_alert_config());
+            if (isset($_GET['preview'])) {
+                // Pratinjau di tab baru: email memakai gaya inline, jadi CSP halaman ini dilonggarkan untuk style saja.
+                header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+                header('Content-Type: text/html; charset=utf-8');
+                echo $sample['html'];
+                exit;
+            }
+            $to = strtolower(trim(post_value('to')));
+            if (filter_var($to, FILTER_VALIDATE_EMAIL) === false) {
+                throw new InvalidArgumentException('Alamat tujuan tidak valid.');
+            }
+            try {
+                send_smtp_mail($to, $sample['subject'], $sample['text'], $sample['html']);
+            } catch (Throwable $sendError) {
+                record_settings_event($actorId, 'notify_tested', ['to' => $to, 'kind' => $kind, 'hazard' => $hazard, 'ok' => false, 'error' => mb_substr($sendError->getMessage(), 0, 300)]);
+                throw new RuntimeException('Contoh email gagal dikirim: ' . $sendError->getMessage());
+            }
+            record_settings_event($actorId, 'notify_tested', ['to' => $to, 'kind' => $kind, 'hazard' => $hazard, 'ok' => true]);
+            flash('message', 'Contoh email terkirim ke ' . $to . '.');
+        } elseif ($action === 'save') {
+            $config = email_alert_config_from_post($_POST);
+            save_email_alert_config($config, $actorId);
+            $recipients = 0;
+            foreach ($config['hazards'] as $h) {
+                $recipients += $h['enabled'] ? count(email_alert_recipients($h)) : 0;
+            }
+            flash('message', 'Pengaturan notifikasi disimpan.' . ($config['enabled'] && $recipients === 0 ? ' Perhatian: belum ada penerima, jadi belum ada email yang terkirim.' : ''));
+        } else {
+            throw new InvalidArgumentException('Aksi tidak dikenal.');
+        }
+    } catch (PDOException $error) {
+        if (!settings_table_missing($error)) {
+            throw $error;
+        }
+        flash('error', 'Tabel notifikasi belum ada. Jalankan migrasi: php bin/migrate.php');
+    } catch (InvalidArgumentException | RuntimeException $error) {
+        flash('error', $error->getMessage());
+    }
+    redirect_to('/?page=dashboard&section=notifications');
 }
 if ($page === 'dashboard'
     && ($_GET['section'] ?? '') === 'email'
