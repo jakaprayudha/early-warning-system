@@ -287,6 +287,7 @@ function render_river_monitor_page(array $station): void {
         <title>Monitoring <?= e($station['name']) ?> · EWS</title>
 
         <link rel="stylesheet" href="<?= e(asset_url('styles.css')) ?>">
+        <link rel="stylesheet" href="<?= e(asset_url('transitions.css')) ?>">
         <script src="<?= e(asset_url('app.js')) ?>" defer></script>
     </head>
 
