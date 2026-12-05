@@ -129,6 +129,7 @@ function audit_action_label(string $action): string
         'password_reset' => 'password direset lewat email',
         'mail_updated' => 'email diubah', 'mail_imported' => 'email disalin dari .env', 'mail_cleared' => 'email dikembalikan ke .env',
         'mail_tested' => 'uji kirim email', 'notify_updated' => 'notifikasi peringatan diubah', 'notify_tested' => 'contoh notifikasi dikirim',
+        'session_revoked' => 'sesi login dikeluarkan', 'reset_requested' => 'meminta reset password',
         'wa_updated' => 'koneksi WhatsApp diubah', 'wa_cleared' => 'integrasi WhatsApp dihapus', 'wa_tested' => 'uji kirim WhatsApp',
         'wa_blast' => 'blast WhatsApp dikirim', 'wa_bot_updated' => 'bot WhatsApp diubah',
     ];

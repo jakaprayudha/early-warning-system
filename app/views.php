@@ -38,6 +38,8 @@ function render_page(
                 <label for="password">Password</label>
                 <input id="password" name="password" type="password" autocomplete="current-password" placeholder="Masukkan password" required>
                 <div class="form-row"><span></span><a href="/?page=forgot-password">Lupa password?</a></div>
+                <label class="geo-consent" data-geo-consent hidden><input type="checkbox" data-geo-toggle> <span>Sertakan lokasi GPS perangkat <small data-geo-status>untuk catatan keamanan login</small></span></label>
+                <input type="hidden" name="geo_lat" data-geo-lat><input type="hidden" name="geo_lng" data-geo-lng><input type="hidden" name="geo_acc" data-geo-acc>
                 <button type="submit">Masuk <span aria-hidden="true">→</span></button>
             </form>
             <p class="switch">Belum memiliki akun? <a href="/?page=signup">Daftar sekarang</a></p>
@@ -269,6 +271,18 @@ function dashboard_sections(array $user): array
             'icon' => '🔔',
             'permission' => 'manage_access',
         ],
+        'sessions' => [
+            'label' => 'Sesi & perangkat',
+            'group' => 'Administrasi',
+            'icon' => '⌖',
+            'permission' => 'manage_access',
+        ],
+        'security' => [
+            'label' => 'Keamanan akun',
+            'group' => 'Akun',
+            'icon' => '🔒',
+            'permission' => 'dashboard',
+        ],
         'audit' => [
             'label' => 'Audit aktivitas',
             'group' => 'Administrasi',
@@ -357,7 +371,7 @@ function render_app_shell_start(
                 <div class="sidebar-help"><span aria-hidden="true">?</span><span><strong>Pusat bantuan</strong><small>Panduan penggunaan EWS</small></span></div>
                 <div class="sidebar-account">
                     <span class="account-avatar"><?= e(strtoupper(substr($user['name'], 0, 1))) ?></span>
-                    <span class="account-copy"><strong><?= e($user['name']) ?></strong><small><?= e($roles[$user['role']] ?? $user['role']) ?></small></span>
+                    <a class="account-copy" href="/?page=dashboard&amp;section=security" title="Keamanan akun"><strong><?= e($user['name']) ?></strong><small><?= e($roles[$user['role']] ?? $user['role']) ?></small></a>
                     <form method="post" action="/?page=logout">
                         <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                         <button class="account-logout" type="submit" aria-label="Keluar" title="Keluar">↗</button>
@@ -439,6 +453,8 @@ function render_dashboard(array $user, string $section = 'overview'): void
         'whatsapp' => ['Integrasi WhatsApp', 'PENGATURAN SISTEM'],
         'notifications' => ['Notifikasi peringatan', 'PENGATURAN SISTEM'],
         'audit' => ['Audit aktivitas', 'TATA KELOLA & AUDIT'],
+        'sessions' => ['Sesi & perangkat login', 'TATA KELOLA & AUDIT'],
+        'security' => ['Keamanan akun', 'AKUN SAYA'],
     ];
     [$title, $eyebrow] = $metadata[$section];
     render_app_shell_start($user, $section, $title, $eyebrow);
@@ -477,6 +493,10 @@ function render_dashboard(array $user, string $section = 'overview'): void
         render_audit_page($user);
     } elseif ($section === 'email') {
         render_mail_settings_page($user, flash('message'), flash('error'));
+    } elseif ($section === 'security') {
+        render_security_page($user, flash('message'), flash('error'));
+    } elseif ($section === 'sessions') {
+        render_sessions_page($user, flash('message'), flash('error'), $_GET);
     } elseif ($section === 'whatsapp') {
         render_whatsapp_page($user, flash('message'), flash('error'));
     } elseif ($section === 'notifications') {

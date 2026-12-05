@@ -65,6 +65,45 @@ document.querySelectorAll('form').forEach((form) => {
     confirmation.addEventListener('input', validatePasswords);
 });
 
+// Login: lokasi GPS opsional untuk catatan keamanan (hanya di HTTPS dan bila pengguna setuju).
+document.querySelectorAll('[data-geo-consent]').forEach((label) => {
+    const form = label.closest('form');
+    const toggle = label.querySelector('[data-geo-toggle]');
+    const status = label.querySelector('[data-geo-status]');
+    const fields = { lat: form?.querySelector('[data-geo-lat]'), lng: form?.querySelector('[data-geo-lng]'), acc: form?.querySelector('[data-geo-acc]') };
+    if (!form || !toggle || !('geolocation' in navigator) || !window.isSecureContext) return;
+    label.hidden = false;
+    const clear = () => { Object.values(fields).forEach((f) => { if (f) f.value = ''; }); };
+    const request = () => {
+        status.textContent = 'mengambil lokasi…';
+        navigator.geolocation.getCurrentPosition((pos) => {
+            fields.lat.value = pos.coords.latitude.toFixed(6);
+            fields.lng.value = pos.coords.longitude.toFixed(6);
+            fields.acc.value = Math.round(pos.coords.accuracy);
+            status.textContent = `lokasi didapat (±${Math.round(pos.coords.accuracy)} m)`;
+            localStorage.setItem('ews-geo-consent', '1');
+        }, (err) => {
+            toggle.checked = false;
+            clear();
+            localStorage.removeItem('ews-geo-consent');
+            status.textContent = err.code === 1 ? 'izin lokasi ditolak browser' : 'lokasi tidak tersedia';
+        }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
+    };
+    toggle.addEventListener('change', () => {
+        if (toggle.checked) {
+            request();
+        } else {
+            clear();
+            localStorage.removeItem('ews-geo-consent');
+            status.textContent = 'untuk catatan keamanan login';
+        }
+    });
+    if (localStorage.getItem('ews-geo-consent') === '1') {
+        toggle.checked = true;
+        request();
+    }
+});
+
 // Integrasi email: port mengikuti jenis enkripsi bila masih memakai port bawaan.
 document.querySelectorAll('[data-mail-secure]').forEach((select) => {
     const port = select.form?.querySelector('[data-mail-port]');

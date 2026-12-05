@@ -130,6 +130,15 @@ Menu `?page=dashboard&section=health`: banner status keseluruhan, ringkasan kese
 
 Menu `?page=admin`: ringkasan akun, pencarian/filter (nama, email, peran, status), tambah pengguna (tautan atur password dikirim lewat email, admin tidak pernah melihat password), ubah peran/status/wilayah, dan kirim tautan reset password. Admin tidak bisa mengubah peran atau menangguhkan akunnya sendiri. Pengiriman email membutuhkan `APP_BASE_URL` dan `APP_MAIL_FROM`; bila belum diatur, akun tetap dibuat dan tautan bisa dikirim ulang. Semua perubahan masuk audit akses.
 
+## Sesi login, perangkat & lokasi
+- Setiap login dicatat di `login_sessions` (migrasi `20261205_04_login_sessions.sql`): perangkat (jenis & model, mis. SM-A525F / iPhone / PC Windows), browser dan sistem operasi (dari user agent + Client Hints `Accept-CH` di HTTPS, sehingga model HP Android dan Windows 11 terbaca di Chrome/Edge), alamat IP, dan perkiraan lokasi (kota, provinsi, negara, ISP).
+- Lokasi IP dari layanan publik **ipwho.is** (cadangan **ip-api.com**), di-cache 30 hari di `ip_geo_cache`; IP lokal/privat tidak dicari. Matikan dengan `IP_GEO_LOOKUP=off`. Bila aplikasi di belakang proxy/Cloudflare, set `TRUST_PROXY_HEADERS=1` agar IP asli dibaca dari `CF-Connecting-IP` / `X-Forwarded-For`.
+- **Lokasi GPS (opsional):** di halaman login (khusus HTTPS) ada pilihan "Sertakan lokasi GPS perangkat"; bila dicentang dan diizinkan browser, koordinat & akurasinya ikut tersimpan (tautan ke peta OpenStreetMap). Pilihan diingat di perangkat itu.
+- **Keamanan akun** (`?page=dashboard&section=security`, semua pengguna; tautan dari nama di sidebar): sesi aktif per perangkat, tombol **Keluarkan** / **Keluar dari semua perangkat lain**, dan riwayat login (berhasil/gagal) dengan perangkat & lokasi.
+- **Sesi & perangkat** (`?page=dashboard&section=sessions`, administrator sistem): semua sesi aktif dan percobaan login seluruh akun, filter akun/status/kata kunci, peringatan IP dengan ≥5 login gagal dalam 24 jam, dan keluarkan sesi satu akun sekaligus.
+- Sesi yang dikeluarkan langsung berakhir pada permintaan berikutnya perangkat itu. Login dari perangkat yang belum pernah dipakai akun memicu **email "Login dari perangkat baru"** ke pemilik akun (bila SMTP diatur; dikirim setelah respons, login tidak melambat). Detail perangkat/lokasi juga masuk ke Audit aktivitas.
+- Saat `bin/db-sync.php push`, tabel per server juga dilewati: `--skip=app_settings,email_alert_state,email_outbox,wa_outbox,login_sessions,ip_geo_cache`.
+
 ## Audit aktivitas
 
 Menu `?page=dashboard&section=audit` (izin `manage_access`): tampilan baca-saja yang menggabungkan aktivitas login & sesi (login, gagal login, logout, pendaftaran, reset password — dengan IP dan browser), audit konfigurasi/akses (termasuk pengaturan email), jenis bahaya, dan penanganan kejadian. Filter: kata kunci, sumber, pelaku, aksi, dan periode; paginasi 25 catatan; detail JSON bisa dibuka; ekspor CSV (maks. 10.000 baris, UTC) yang juga dicatat di audit. Tidak ada fitur ubah/hapus.

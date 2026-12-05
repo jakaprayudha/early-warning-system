@@ -27,6 +27,8 @@ require dirname(__DIR__) . '/app/health_views.php';
 require dirname(__DIR__) . '/app/audit.php';
 require dirname(__DIR__) . '/app/audit_views.php';
 require_once dirname(__DIR__) . '/app/settings.php';
+require dirname(__DIR__) . '/app/login_sessions.php';
+require dirname(__DIR__) . '/app/login_sessions_views.php';
 require dirname(__DIR__) . '/app/settings_views.php';
 require_once dirname(__DIR__) . '/app/whatsapp.php';
 require dirname(__DIR__) . '/app/whatsapp_views.php';
@@ -48,6 +50,8 @@ header('X-Content-Type-Options: nosniff');
 header('X-Frame-Options: DENY');
 header('Referrer-Policy: no-referrer');
 header('Cache-Control: no-store');
+// Minta Client Hints (HTTPS, browser Chromium) agar model perangkat & versi sistem terbaca saat login.
+header('Accept-CH: Sec-CH-UA-Model, Sec-CH-UA-Platform-Version, Sec-CH-UA-Full-Version-List');
 header("Content-Security-Policy: default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data: https://tile.openstreetmap.org; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
 
 $page = $_GET['page'] ?? 'home';
@@ -106,6 +110,7 @@ if ($page === 'logout' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     // Cookie sesi SameSite=Lax tidak ikut terkirim pada POST lintas situs, jadi tidak perlu cek CSRF.
     if ($user !== null) {
         record_auth_event((int) $user['id'], 'logout');
+        login_session_end('logout');
     }
     $_SESSION = [];
     session_regenerate_id(true);
@@ -811,6 +816,57 @@ if ($page === 'dashboard'
     redirect_to('/?page=dashboard&section=notifications');
 }
 if ($page === 'dashboard'
+    && in_array($_GET['section'] ?? '', ['security', 'sessions'], true)
+    && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    $section = (string) $_GET['section'];
+    $isAdminPage = $section === 'sessions';
+    if ($isAdminPage && !user_has_permission($user, 'manage_access')) {
+        http_response_code(403);
+        render_access_denied();
+        exit;
+    }
+    if (!csrf_is_valid()) {
+        flash('error', 'Sesi formulir tidak valid. Muat ulang halaman lalu coba lagi.');
+        redirect_to('/?page=dashboard&section=' . $section);
+    }
+    $actorId = (int) $user['id'];
+    try {
+        $action = post_value('action');
+        if ($action === 'revoke') {
+            $sessionId = (int) post_value('session_id');
+            if ($sessionId === login_session_current_id()) {
+                throw new InvalidArgumentException('Ini sesi yang sedang Anda pakai. Gunakan tombol Keluar.');
+            }
+            if (!login_session_revoke($sessionId, $actorId, $isAdminPage ? null : $actorId)) {
+                throw new InvalidArgumentException('Sesi tidak ditemukan atau sudah berakhir.');
+            }
+            flash('message', 'Sesi dikeluarkan. Perangkat itu harus masuk kembali.');
+        } elseif ($action === 'revoke_others') {
+            $count = login_session_revoke_others($actorId, $actorId);
+            flash('message', $count === 0 ? 'Tidak ada sesi lain yang aktif.' : $count . ' sesi lain dikeluarkan.');
+        } elseif ($action === 'revoke_user' && $isAdminPage) {
+            $targetId = (int) post_value('user_id');
+            $statement = db()->prepare('SELECT id FROM login_sessions WHERE user_id = ? AND ended_at IS NULL AND id <> ?');
+            $statement->execute([$targetId, login_session_current_id() ?? 0]);
+            $count = 0;
+            foreach ($statement->fetchAll(PDO::FETCH_COLUMN) as $id) {
+                $count += login_session_revoke((int) $id, $actorId) ? 1 : 0;
+            }
+            flash('message', $count . ' sesi akun tersebut dikeluarkan.');
+        } else {
+            throw new InvalidArgumentException('Aksi tidak dikenal.');
+        }
+    } catch (PDOException $error) {
+        if (!settings_table_missing($error)) {
+            throw $error;
+        }
+        flash('error', 'Tabel sesi login belum ada. Jalankan migrasi: php bin/migrate.php');
+    } catch (InvalidArgumentException | RuntimeException $error) {
+        flash('error', $error->getMessage());
+    }
+    redirect_to('/?page=dashboard&section=' . $section . (isset($_GET['user']) ? '&user=' . (int) $_GET['user'] : ''));
+}
+if ($page === 'dashboard'
     && ($_GET['section'] ?? '') === 'whatsapp'
     && $_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!user_has_permission($user, 'manage_access')) {
@@ -1421,7 +1477,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $page !== 'logout') {
                     );
                 }
                 sign_in((int) $account['id']);
-                record_auth_event((int) $account['id'], 'login', ['email' => $email]);
+                $gps = login_gps_from_post($_POST);
+                $loginSession = null;
+                try {
+                    $loginSession = login_session_start((int) $account['id'], $gps);
+                } catch (PDOException $sessionError) {
+                    if (!settings_table_missing($sessionError)) {
+                        error_log('Gagal mencatat sesi login: ' . $sessionError->getMessage());
+                    }
+                }
+                record_auth_event((int) $account['id'], 'login', ['email' => $email]
+                    + ($gps === null ? [] : ['gps' => $gps])
+                    + ($loginSession !== null && $loginSession['new_device'] ? ['new_device' => true] : []));
+                if ($loginSession !== null && $loginSession['new_device']) {
+                    login_notify_new_device_later((int) $account['id'], $loginSession['row']);
+                }
                 $signedIn = signed_in_user();
                 $next = $_SESSION['after_login'] ?? null;
                 unset($_SESSION['after_login']);

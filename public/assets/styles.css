@@ -1512,3 +1512,35 @@ body.lp-sim-open { overflow: hidden; }
 .notify-history td.wa-preview { max-width: 360px; color: #536671; font-size: 11px; }
 .notify-history td small { display: block; color: #8a979d; font-size: 10px; }
 @media (max-width: 720px) { .notify-channels { grid-template-columns: 1fr; } }
+
+/* Keamanan akun & sesi login */
+a.account-copy { color: inherit; text-decoration: none; }
+a.account-copy:hover strong { color: var(--teal-dark); }
+.geo-consent { display: flex; align-items: flex-start; gap: 9px; margin: 4px 0 14px; color: #42545d; font-size: 12px; cursor: pointer; }
+.geo-consent[hidden] { display: none; }
+.geo-consent input { width: 15px; height: 15px; margin: 2px 0 0; accent-color: var(--teal-dark); }
+.geo-consent small { display: block; margin-top: 2px; color: #8a979d; font-size: 11px; }
+.session-list { display: grid; gap: 10px; }
+.session-card { display: flex; align-items: flex-start; gap: 14px; padding: 14px 16px; border: 1px solid #e3ebe8; border-radius: 10px; background: #fff; }
+.session-card.is-current { border-color: #9fd8c4; background: #f4fbf8; }
+.session-card form { margin: 0 0 0 auto; }
+.session-icon { flex: 0 0 auto; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: #eef4f2; font-size: 20px; }
+.session-body { min-width: 0; flex: 1 1 auto; }
+.session-body p { margin: 3px 0 0; color: #42545d; font-size: 12px; line-height: 1.5; }
+.session-body a { color: var(--teal-dark); }
+.session-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.session-title strong { color: #17352d; font-size: 13px; }
+.session-user { color: #6b7b80; font-size: 11px; }
+.session-meta { color: #8a979d !important; font-size: 11px !important; }
+.session-tag { display: inline-block; margin-left: 4px; padding: 1px 7px; border-radius: 999px; background: #e8f7f1; color: #1f9d72; font-size: 10px; font-weight: 700; }
+.session-tag.muted { background: #eef1f3; color: #6b7b80; font-weight: 600; }
+.session-big { font-size: 26px; color: #17352d; }
+.login-history td small { display: block; margin-top: 2px; color: #8a979d; font-size: 10px; }
+.login-history td small.notify-error { color: #c0640f; }
+.session-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 12px; align-items: end; margin: 16px 0 4px; }
+.session-filters label { display: grid; gap: 5px; margin: 0; color: #536671; font-size: 11px; font-weight: 650; }
+.hazard-types-section .section-heading form { margin: 0; }
+@media (max-width: 720px) { .session-card { flex-wrap: wrap; } .session-card form { margin: 0; } .session-filters { grid-template-columns: 1fr; } }
+.session-filters select, .session-filters input:not([type=hidden]) { display: block; width: 100%; height: 38px; margin: 0; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; outline: none; background: #fff; color: var(--ink); font: 11px "Avenir Next", Avenir, "Segoe UI", sans-serif; }
+.session-filters select:focus, .session-filters input:focus { border-color: #57bfa4; box-shadow: 0 0 0 3px rgba(32, 184, 154, .12); }
+.session-filters .save-button { height: 38px; margin: 0; }
