@@ -152,7 +152,28 @@ function render_page(
         <script src="<?= e(asset_url('app.js')) ?>" defer></script>
     </head>
     <body>
-    <main class="auth-layout auth-<?= e($page) ?>">
+    <main class="auth-layout auth-<?= e($page) ?><?= $fromApp ? ' auth-app' : '' ?>">
+        <?php if ($fromApp): ?>
+        <!-- Dibuka dari aplikasi mobile/APK: tampilan mengikuti tema aplikasi EWS Monitor. -->
+        <section class="brand-panel app-hero" aria-label="EWS Monitor">
+            <div class="app-radar" aria-hidden="true">
+                <span class="app-radar-ring app-radar-ring-1"></span>
+                <span class="app-radar-ring app-radar-ring-2"></span>
+                <span class="app-radar-axis app-radar-axis-x"></span>
+                <span class="app-radar-axis app-radar-axis-y"></span>
+                <span class="app-radar-sweep"></span>
+                <span class="app-radar-dot app-radar-dot-1"></span>
+                <span class="app-radar-dot app-radar-dot-2"></span>
+                <span class="app-radar-dot app-radar-dot-3"></span>
+                <span class="app-radar-dot app-radar-dot-4"></span>
+                <img class="app-radar-logo" src="<?= e(mobile_asset_url('icons/icon.svg')) ?>" alt="" width="60" height="60">
+            </div>
+            <div class="brand-copy">
+                <p class="app-pill"><span class="live-dot"></span> EWS Monitor</p>
+                <h1>Pantau EWS dari <em>genggaman</em></h1>
+            </div>
+        </section>
+        <?php else: ?>
         <section class="brand-panel" aria-label="Tentang Early Warning System">
             <a class="brand" href="/?page=home" aria-label="EWS beranda">
                 <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
@@ -170,6 +191,7 @@ function render_page(
             <div class="contour contour-one"></div>
             <div class="contour contour-two"></div>
         </section>
+        <?php endif; ?>
         <section class="form-panel">
             <a class="back-to-portal" href="<?= e($backUrl) ?>"><span aria-hidden="true">←</span> <?= e($backLabel) ?></a>
             <div class="mobile-brand"><span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span> EWS</div>
