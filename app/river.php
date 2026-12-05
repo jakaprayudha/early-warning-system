@@ -29,13 +29,13 @@ function river_region_chain(int $regionId): array
 function river_thresholds(array $station): array
 {
     $chain = river_region_chain((int) $station['region_id']);
-    $marks = implode(',', array_fill(0, count($chain), '?'));
+    $marks = $chain === [] ? 'NULL' : implode(',', array_fill(0, count($chain), '?'));
     $stmt = db()->prepare(
         "SELECT t.severity, t.operator, t.value FROM thresholds t
          JOIN parameters p ON p.id = t.parameter_id
          WHERE p.code = 'water_level' AND t.approval_status = 'approved'
            AND (t.location_id = ? OR (t.location_id IS NULL AND (t.region_id IS NULL OR t.region_id IN ($marks))))
-           AND t.valid_from <= date('now') AND (t.valid_until IS NULL OR t.valid_until >= date('now'))
+           AND t.valid_from <= UTC_DATE() AND (t.valid_until IS NULL OR t.valid_until >= UTC_DATE())
          ORDER BY t.value"
     );
     $stmt->execute(array_merge([(int) $station['id']], $chain));
@@ -123,56 +123,195 @@ function river_dummy_history(string $code): array
     return $rows;
 }
 
-function river_fetch_feed(array $codes): array
+// Pembacaan tinggi muka air hari ini untuk satu lokasi, dari perangkat backend yang dipetakan.
+function river_sensor_today(string $code, string $today): array
 {
-    $url = (string) (getenv('APP_RIVER_FEED_URL') ?: '');
-    if ($url !== '' && preg_match('#^https?://#i', $url) === 1) {
-        $context = stream_context_create(['http' => ['timeout' => 5]]);
-        $raw = @file_get_contents($url, false, $context);
-        $data = is_string($raw) ? json_decode($raw, true) : null;
-        if (is_array($data) && is_array($data['stations'] ?? null)) {
-            $data['stations'] = array_values(array_filter(
-                $data['stations'],
-                static fn(mixed $row): bool => is_array($row) && in_array($row['code'] ?? null, $codes, true)
-            ));
-            $data['source'] = 'live';
-            $data['generated_at'] ??= gmdate('c');
-
-            return $data;
-        }
+    $rows = [];
+    foreach (ews_api_rows_for_date(ews_device_id($code), $today) as $item) {
+        $at = $item['_at'];
+        $heightMm = ews_api_height_mm($item);
+        $distanceMm = ews_api_number($item['water_level'] ?? null);
+        $rows[] = [
+            'id' => isset($item['id']) ? (int) $item['id'] : null,
+            'ews_id' => (string) $item['ews_id'],
+            'tanggal' => $today,
+            'waktu' => (string) $item['waktu'],
+            'observed_at' => $at->format(DATE_ATOM),
+            'water_level_cm' => $heightMm === null ? null : round($heightMm / 10, 1),
+            'sensor_distance_cm' => $distanceMm === null ? null : round($distanceMm / 10, 1),
+            'change_1h_cm' => null,
+            'trend' => 'TIDAK_ADA_DATA',
+            '_timestamp' => $at->getTimestamp(),
+        ];
     }
 
-    return river_dummy_feed($codes);
+    foreach ($rows as $i => &$row) {
+        $height = $row['water_level_cm'];
+        if ($height === null) {
+            continue;
+        }
+        if ($i > 0 && $rows[$i - 1]['water_level_cm'] !== null) {
+            $seconds = $row['_timestamp'] - $rows[$i - 1]['_timestamp'];
+            if ($seconds > 0 && $seconds <= 600) {
+                $delta = $height - $rows[$i - 1]['water_level_cm'];
+                $row['trend'] = $delta > 0.5 ? 'NAIK' : ($delta < -0.5 ? 'TURUN' : 'STABIL');
+            }
+        }
+        // Perubahan 1 jam: pembacaan terdekat dengan t-60 menit (toleransi 7 menit).
+        $target = $row['_timestamp'] - 3600;
+        $bestDiff = 421;
+        $prior = null;
+        for ($j = $i - 1; $j >= 0; $j--) {
+            if ($rows[$j]['_timestamp'] < $target - 420) {
+                break;
+            }
+            if ($rows[$j]['water_level_cm'] === null) {
+                continue;
+            }
+            $diff = abs($rows[$j]['_timestamp'] - $target);
+            if ($diff <= 420 && $diff < $bestDiff) {
+                $bestDiff = $diff;
+                $prior = $rows[$j]['water_level_cm'];
+            }
+        }
+        if ($prior !== null) {
+            $row['change_1h_cm'] = round($height - $prior, 1);
+        }
+    }
+    unset($row);
+    foreach ($rows as &$row) {
+        unset($row['_timestamp']);
+    }
+    unset($row);
+
+    return $rows;
 }
 
-function handle_river_feed(array $user): never
-{
+function river_build_feed(array $stations,bool $withHistory = false): array {
+    $now = new DateTimeImmutable(
+        'now',
+        new DateTimeZone('Asia/Jakarta')
+    );
+    $today = $now->format('Y-m-d');
+    $feed = [
+        'success' => true,
+        'source' => 'live',
+        'date' => $today,
+        'generated_at' => $now->format(DATE_ATOM),
+        'refresh_seconds' => 300,
+        'thresholds' => [],
+        'stations' => [],
+        'data' => [],
+        'latest' => null
+    ];
+    foreach ($stations as $station) {
+        $code = (string) $station['code'];
+        $list = river_sensor_today($code, $today);
+        $latest = $list === []
+            ? null
+            : $list[count($list) - 1];
+        $feed['thresholds'][$code] = $station['thresholds'];
+        $feed['stations'][] = [
+            'code' => $code,
+            'water_level_cm' => $latest['water_level_cm'] ?? null,
+            'sensor_distance_cm' =>
+            $latest['sensor_distance_cm'] ?? null,
+            'change_1h_cm' =>
+            $latest['change_1h_cm'] ?? null,
+            'trend' => $latest['trend'] ?? 'TIDAK_ADA_DATA',
+            'observed_at' => $latest['observed_at'] ?? null
+        ];
+        if ($withHistory) {
+            $feed['data'] = array_merge(
+                $feed['data'],
+                $list
+            );
+        }
+        if (count($stations) === 1) {
+            $feed['latest'] = $latest;
+        }
+    }
+    if ($withHistory && count($stations) === 1) {
+        $feed['history'] = $feed['data'];
+    }
+    return $feed;
+}
+
+
+function handle_river_feed(array $user): never{
     header('Content-Type: application/json; charset=utf-8');
-    if ($user['role'] !== 'system_admin' && !user_has_permission($user, 'dashboard')) {
+    header('Cache-Control: no-store');
+    if (
+        $user['role'] !== 'system_admin' &&
+        !user_has_permission($user, 'dashboard')
+    ) {
         http_response_code(403);
         exit('{"error":"forbidden"}');
     }
     $stations = river_stations($user);
     $only = $_GET['code'] ?? null;
-    if (is_string($only)) {
-        $stations = array_values(array_filter($stations, static fn(array $s): bool => $s['code'] === $only));
-        if ($stations === []) {
+    if ($only !== null && !is_string($only)) {
+        http_response_code(400);
+        exit('{"error":"invalid_code"}');
+    }
+    if ($only !== null) {
+        $stations = array_values(array_filter(
+            $stations,
+            static fn($s) => (string) $s['code'] === $only
+        ));
+        if (!$stations) {
             http_response_code(404);
             exit('{"error":"not_found"}');
         }
     }
-    $feed = river_fetch_feed(array_map(static fn(array $s): string => (string) $s['code'], $stations));
-    $thresholds = [];
-    foreach ($stations as $station) {
-        $thresholds[$station['code']] = $station['thresholds'];
+    try {
+        $feed = river_build_feed(
+            $stations,
+            $only !== null &&
+                ($_GET['history'] ?? '') === '1'
+        );
+        echo json_encode(
+            $feed,
+            JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE
+        );
+    } catch (Throwable $e) {
+        error_log('[RIVER FEED] ' . $e->getMessage());
+        http_response_code(502);
+        echo '{"error":"sensor_api_unavailable"}';
     }
-    $feed['thresholds'] = $thresholds;
-    if (is_string($only) && ($_GET['history'] ?? '') === '1') {
-        $feed['history'] = $feed['source'] === 'dummy' ? river_dummy_history($only) : [];
-    }
-    echo json_encode($feed, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
     exit;
 }
+
+function river_ui_level(?float $height, array $rules, ?string $observedAt): array {
+    if ($height === null || !$observedAt) {
+        return ['DATA TIDAK TERSEDIA', ''];
+    }
+    $timestamp = strtotime($observedAt);
+    if (
+        $timestamp === false ||
+        time() - $timestamp > 900 ||
+        $timestamp > time() + 60
+    ) {
+        return ['DATA TERLAMBAT', ''];
+    }
+    $w = $rules['watch']['value'] ?? null;
+    $a = $rules['alert']['value'] ?? null;
+    $d = $rules['warning']['value'] ?? null;
+    if (
+        !is_numeric($w) ||
+        !is_numeric($a) ||
+        !is_numeric($d) ||
+        !(
+            (float) $w < (float) $a &&
+            (float) $a < (float) $d
+        )
+    ) {
+        return ['AMBANG BELUM DIATUR', ''];
+    }
+    $level = river_level($height, $rules);
+    return [river_levels()[$level], $level];
+}
+
 
 function river_find_station(array $user, string $code): ?array
 {

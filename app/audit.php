@@ -29,11 +29,11 @@ function audit_union_sql(): string
     return 'SELECT "access" AS source, l.id, l.created_at, l.actor_id, l.action, l.details, l.reason, l.target_user_id AS ref
             FROM access_audit_log l
             UNION ALL
-            SELECT "hazard", h.id, h.created_at, h.actor_id, "hazard." || h.action,
+            SELECT "hazard", h.id, h.created_at, h.actor_id, CONCAT("hazard.", h.action),
                    json_object("code", h.hazard_code, "before", h.old_values, "after", h.new_values), h.reason, NULL
             FROM hazard_type_audit_log h
             UNION ALL
-            SELECT "event", e.id, e.created_at, e.actor_id, "event." || e.action, e.details, "", e.event_id
+            SELECT "event", e.id, e.created_at, e.actor_id, CONCAT("event.", e.action), e.details, "", e.event_id
             FROM alert_event_log e';
 }
 
@@ -49,8 +49,8 @@ function audit_where(array $filters, array &$params): string
         $params[] = $filters['actor'];
     }
     if ($filters['action'] !== '') {
-        $where[] = 'a.action LIKE ? ESCAPE "\\"';
-        $params[] = addcslashes($filters['action'], '%_\\') . '%';
+        $where[] = "a.action LIKE ? ESCAPE '!'";
+        $params[] = sql_like_escape($filters['action']) . '%';
     }
     if ($filters['from'] !== '') {
         $where[] = 'a.created_at >= ?';
@@ -61,8 +61,8 @@ function audit_where(array $filters, array &$params): string
         $params[] = strtotime($filters['to'] . ' +1 day 00:00:00 UTC');
     }
     if ($filters['q'] !== '') {
-        $like = '%' . addcslashes($filters['q'], '%_\\') . '%';
-        $where[] = '(a.details LIKE ? ESCAPE "\\" OR a.reason LIKE ? ESCAPE "\\" OR a.action LIKE ? ESCAPE "\\" OR u.name LIKE ? ESCAPE "\\")';
+        $like = '%' . sql_like_escape($filters['q']) . '%';
+        $where[] = "(a.details LIKE ? ESCAPE '!' OR a.reason LIKE ? ESCAPE '!' OR a.action LIKE ? ESCAPE '!' OR u.name LIKE ? ESCAPE '!')";
         array_push($params, $like, $like, $like, $like);
     }
 
@@ -103,7 +103,7 @@ function audit_actors(): array
     return db()->query(
         'SELECT DISTINCT u.id, u.name FROM users u WHERE u.id IN (
             SELECT actor_id FROM access_audit_log UNION SELECT actor_id FROM hazard_type_audit_log UNION SELECT actor_id FROM alert_event_log
-         ) ORDER BY u.name COLLATE NOCASE'
+         ) ORDER BY u.name'
     )->fetchAll();
 }
 

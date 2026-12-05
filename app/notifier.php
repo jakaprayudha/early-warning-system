@@ -11,7 +11,7 @@ function notification_severity_label(string $severity): string
 // Dijalankan di dalam transaksi evaluator: hanya mengantre; pengiriman dilakukan setelah commit.
 function queue_notifications(int $eventId, string $groupName, string $channels, string $stage, int $now): array
 {
-    $group = db()->prepare('SELECT id FROM recipient_groups WHERE name = ? COLLATE NOCASE AND is_active = 1');
+    $group = db()->prepare('SELECT id FROM recipient_groups WHERE name = ? AND is_active = 1');
     $group->execute([$groupName]);
     $groupId = $group->fetchColumn();
     $counts = ['email' => 0, 'skipped' => 0];
@@ -21,7 +21,7 @@ function queue_notifications(int $eventId, string $groupName, string $channels, 
     $members = db()->prepare('SELECT name, email, phone FROM recipient_members WHERE group_id = ? AND is_active = 1');
     $members->execute([$groupId]);
     $insert = db()->prepare(
-        'INSERT OR IGNORE INTO notification_log (event_id, stage, channel, recipient_name, address, status, error, created_at, updated_at)
+        'INSERT IGNORE INTO notification_log (event_id, stage, channel, recipient_name, address, status, error, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
     );
     foreach ($members->fetchAll() as $member) {

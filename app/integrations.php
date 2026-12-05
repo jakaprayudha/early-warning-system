@@ -122,7 +122,7 @@ function ingest_reading(array $sensor, mixed $rawValue, mixed $timestamp, string
         }
         if (in_array($status, ['accepted', 'late'], true)) {
             $connection->prepare(
-                'UPDATE sensors SET last_data_at = :ts, last_value = :value
+                'UPDATE sensors SET last_data_at = :ts, `last_value` = :value
                  WHERE id = :id AND (last_data_at IS NULL OR last_data_at <= :ts)'
             )->execute(['ts' => $sourceTs, 'value' => $raw, 'id' => $sensorId]);
         }
@@ -252,8 +252,8 @@ function save_ingest_config(array $user, int $sensorId, string $min, string $max
         $connection->prepare(
             'INSERT INTO sensor_ingest_config (sensor_id, valid_min, valid_max, late_after_minutes, updated_at)
              VALUES (:id, :min, :max, :late, :now)
-             ON CONFLICT(sensor_id) DO UPDATE SET valid_min = :min, valid_max = :max,
-                late_after_minutes = :late, updated_at = :now'
+             ON DUPLICATE KEY UPDATE valid_min = VALUES(valid_min), valid_max = VALUES(valid_max),
+                late_after_minutes = VALUES(late_after_minutes), updated_at = VALUES(updated_at)'
         )->execute(['id' => $sensorId, 'min' => $minValue, 'max' => $maxValue, 'late' => $lateMinutes, 'now' => time()]);
         location_audit((int) $user['id'], 'sensor.ingest_config', [
             'sensor' => $sensor['code'], 'min' => $minValue, 'max' => $maxValue, 'late_minutes' => $lateMinutes,

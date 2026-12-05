@@ -70,7 +70,7 @@ function list_managed_regions(array $user): array
                 (SELECT COUNT(*) FROM user_regions
                  WHERE user_regions.region_id = regions.id) AS user_count
          FROM regions WHERE regions.id IN ($placeholders)
-         ORDER BY regions.name COLLATE NOCASE"
+         ORDER BY regions.name"
     );
     $statement->execute($ids);
 
@@ -81,7 +81,7 @@ function region_descendant_ids(int $regionId): array
 {
     $statement = db()->prepare(
         'WITH RECURSIVE tree(id) AS (
-            SELECT :id
+            SELECT CAST(:id AS SIGNED)
             UNION
             SELECT regions.id FROM regions JOIN tree ON regions.parent_id = tree.id
          ) SELECT id FROM tree'
@@ -249,8 +249,8 @@ function list_monitoring_locations(array $user, array $filters = []): array
     }
     $query = trim((string) ($filters['q'] ?? ''));
     if ($query !== '') {
-        $where[] = "(monitoring_locations.name LIKE ? ESCAPE '\\' OR monitoring_locations.code LIKE ? ESCAPE '\\')";
-        $like = '%' . addcslashes($query, '%_\\') . '%';
+        $where[] = "(monitoring_locations.name LIKE ? ESCAPE '!' OR monitoring_locations.code LIKE ? ESCAPE '!')";
+        $like = '%' . sql_like_escape($query) . '%';
         array_push($params, $like, $like);
     }
     $statement = db()->prepare(
@@ -260,7 +260,7 @@ function list_monitoring_locations(array $user, array $filters = []): array
          FROM monitoring_locations
          JOIN regions ON regions.id = monitoring_locations.region_id
          WHERE ' . implode(' AND ', $where) . '
-         ORDER BY monitoring_locations.is_active DESC, monitoring_locations.name COLLATE NOCASE'
+         ORDER BY monitoring_locations.is_active DESC, monitoring_locations.name'
     );
     $statement->execute($params);
     $locations = $statement->fetchAll();

@@ -42,7 +42,7 @@ function list_alert_rules(array $user, array $filters = []): array
          JOIN hazard_types ON hazard_types.code = alert_rules.hazard_code
          JOIN regions ON regions.id = alert_rules.region_id
          WHERE ' . implode(' AND ', $where) . '
-         ORDER BY alert_rules.is_active DESC, hazard_types.name COLLATE NOCASE, alert_rules.name COLLATE NOCASE'
+         ORDER BY alert_rules.is_active DESC, hazard_types.name, alert_rules.name'
     );
     $statement->execute($params);
     $rules = $statement->fetchAll();
@@ -51,7 +51,7 @@ function list_alert_rules(array $user, array $filters = []): array
          FROM alert_rule_conditions
          JOIN thresholds ON thresholds.id = alert_rule_conditions.threshold_id
          JOIN parameters ON parameters.id = thresholds.parameter_id
-         WHERE alert_rule_conditions.rule_id = ? ORDER BY parameters.name COLLATE NOCASE'
+         WHERE alert_rule_conditions.rule_id = ? ORDER BY parameters.name'
     );
     $steps = db()->prepare('SELECT * FROM alert_rule_escalations WHERE rule_id = ? ORDER BY after_minutes, id');
     foreach ($rules as &$rule) {

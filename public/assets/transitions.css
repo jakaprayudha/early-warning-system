@@ -1,0 +1,64 @@
+/* Perpindahan halus antar halaman (View Transitions lintas halaman, tanpa JavaScript).
+   Dimuat di halaman masuk/daftar/lupa/reset password (render_page) dan halaman aplikasi
+   bersidebar (render_app_shell_start) di app/views.php. Bagian yang sama di dua halaman
+   (panel merek, sidebar, topbar) tetap diam; hanya isinya yang berganti.
+   Browser tanpa dukungan tetap berpindah halaman seperti biasa. */
+html { background: var(--paper); }
+@view-transition { navigation: auto; }
+
+/* Halaman autentikasi */
+.auth-layout .brand-panel { view-transition-name: auth-brand; }
+.auth-layout .mobile-brand { view-transition-name: auth-mobile-brand; }
+.auth-layout .form-wrap { view-transition-name: auth-form; }
+.auth-layout .back-to-portal { view-transition-name: auth-back; }
+
+/* Halaman aplikasi */
+.app-body { background: var(--paper); }
+.app-sidebar { view-transition-name: app-sidebar; }
+.app-topbar { view-transition-name: app-topbar; }
+.app-content { view-transition-name: app-content; }
+
+/* Bagian tetap: tanpa animasi apa pun */
+::view-transition-group(auth-brand),
+::view-transition-old(auth-brand),
+::view-transition-new(auth-brand),
+::view-transition-group(auth-mobile-brand),
+::view-transition-group(auth-back),
+::view-transition-old(auth-back),
+::view-transition-new(auth-back),
+::view-transition-old(auth-mobile-brand),
+::view-transition-new(auth-mobile-brand),
+::view-transition-group(app-sidebar),
+::view-transition-old(app-sidebar),
+::view-transition-new(app-sidebar),
+::view-transition-group(app-topbar) { animation: none; }
+
+/* Judul di topbar berganti cepat */
+::view-transition-old(app-topbar) { animation: vt-fade-out .12s ease-in both; }
+::view-transition-new(app-topbar) { animation: vt-fade-in .18s ease-out both; }
+
+/* Isi yang berganti */
+::view-transition-group(auth-form),
+::view-transition-group(app-content) { animation-duration: .3s; animation-timing-function: cubic-bezier(.2, .8, .2, 1); }
+::view-transition-old(auth-form),
+::view-transition-old(app-content) { animation: vt-content-out .15s ease-in both; }
+::view-transition-new(auth-form),
+::view-transition-new(app-content) { animation: vt-content-in .28s cubic-bezier(.2, .8, .2, 1) .05s both; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .18s; }
+
+@keyframes vt-fade-out { to { opacity: 0; } }
+@keyframes vt-fade-in { from { opacity: 0; } }
+@keyframes vt-content-out { to { opacity: 0; transform: translateY(-6px); } }
+@keyframes vt-content-in { from { opacity: 0; transform: translateY(10px); } }
+
+@media (prefers-reduced-motion: reduce) {
+    ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+}
+
+/* Indikator loading saat isi halaman aplikasi sedang diambil (navigasi konten di app.js). */
+.page-progress { position: fixed; z-index: 60; top: 0; left: 0; right: 0; height: 3px; overflow: hidden; opacity: 0; pointer-events: none; transition: opacity .2s; }
+.page-progress::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 40%; border-radius: 0 3px 3px 0; background: linear-gradient(90deg, rgba(32, 184, 154, 0), var(--teal, #20b89a)); animation: page-progress 1.1s ease-in-out infinite; }
+.page-progress.is-active { opacity: 1; }
+.app-content[aria-busy="true"] { cursor: progress; }
+@keyframes page-progress { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
+@media (prefers-reduced-motion: reduce) { .page-progress::before { animation: none; width: 100%; opacity: .6; } }

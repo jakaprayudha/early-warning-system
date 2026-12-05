@@ -28,10 +28,12 @@ function health_service_checks(): array
         $ok = db()->query('SELECT 1')->fetchColumn() === 1;
         $latency = (int) round((microtime(true) - $start) * 1000);
         $checks[] = ['Database', $ok ? 'ok' : 'fail', $ok ? 'Terhubung, respons ' . $latency . ' ms.' : 'Query uji gagal.'];
-        $integrity = (string) db()->query('PRAGMA quick_check')->fetchColumn();
-        $checks[] = ['Integritas database', $integrity === 'ok' ? 'ok' : 'fail', $integrity === 'ok' ? 'Pemeriksaan cepat lolos.' : 'Ditemukan masalah integritas.'];
-        $fk = db()->query('PRAGMA foreign_key_check')->fetchAll();
-        $checks[] = ['Relasi data', $fk === [] ? 'ok' : 'warn', $fk === [] ? 'Tidak ada relasi yatim.' : count($fk) . ' baris dengan relasi tidak valid.'];
+        $version = (string) db()->query('SELECT VERSION()')->fetchColumn();
+        $checks[] = ['Server database', 'ok', 'MySQL/MariaDB ' . $version . ', database ' . env_value('DB_DATABASE', 'db_ews') . '.'];
+        $size = (float) db()->query(
+            'SELECT COALESCE(SUM(data_length + index_length), 0) FROM information_schema.tables WHERE table_schema = DATABASE()'
+        )->fetchColumn();
+        $checks[] = ['Ukuran database', 'ok', round($size / 1048576, 2) . ' MB.'];
     } catch (Throwable) {
         $checks[] = ['Database', 'fail', 'Tidak dapat terhubung.'];
     }
@@ -42,15 +44,11 @@ function health_service_checks(): array
         $pct = (int) round($free / $total * 100);
         $checks[] = ['Ruang disk', $pct < 5 ? 'fail' : ($pct < 15 ? 'warn' : 'ok'), $pct . '% kosong (' . round($free / 1073741824, 1) . ' GB).'];
     }
-    $file = $path . '/db_ews.sqlite';
-    if (is_file($file)) {
-        $checks[] = ['Ukuran database', 'ok', round(filesize($file) / 1048576, 2) . ' MB.'];
-    }
     $https = (($_SERVER['HTTPS'] ?? '') === 'on') || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
     $checks[] = ['Koneksi aman (HTTPS)', $https ? 'ok' : 'warn', $https ? 'Permintaan memakai HTTPS.' : 'Permintaan ini tidak memakai HTTPS; wajib untuk produksi.'];
     $checks[] = ['Versi PHP', version_compare(PHP_VERSION, '8.1.0', '>=') ? 'ok' : 'fail', PHP_VERSION];
-    $missing = array_filter(['pdo_sqlite', 'mbstring', 'json'], static fn(string $ext): bool => !extension_loaded($ext));
-    $checks[] = ['Ekstensi PHP', $missing === [] ? 'ok' : 'fail', $missing === [] ? 'pdo_sqlite, mbstring, json tersedia.' : 'Tidak ada: ' . implode(', ', $missing)];
+    $missing = array_filter(['pdo_mysql', 'mbstring', 'json'], static fn(string $ext): bool => !extension_loaded($ext));
+    $checks[] = ['Ekstensi PHP', $missing === [] ? 'ok' : 'fail', $missing === [] ? 'pdo_mysql, mbstring, json tersedia.' : 'Tidak ada: ' . implode(', ', $missing)];
 
     return $checks;
 }

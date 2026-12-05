@@ -1,10 +1,10 @@
 # Early Warning System
 
-Portal autentikasi awal EWS menggunakan PHP native, SQLite, HTML, CSS, dan JavaScript tanpa framework.
+Portal autentikasi awal EWS menggunakan PHP native, MySQL/MariaDB, HTML, CSS, dan JavaScript tanpa framework.
 
 ## Kebutuhan
 
-- PHP 8.1 atau lebih baru dengan ekstensi `PDO_SQLite`
+- PHP 8.1 atau lebih baru dengan ekstensi `pdo_mysql`, serta MySQL 8.0.16+ atau MariaDB 10.4+
 - Konfigurasi pengiriman email PHP (`mail()`) untuk reset password
 
 ## Menjalankan secara lokal
@@ -17,7 +17,9 @@ APP_BASE_URL=http://localhost:8000 APP_MAIL_FROM=no-reply@example.test php -S lo
 
 `APP_MAIL_FROM` harus diganti dengan alamat pengirim yang diizinkan oleh konfigurasi mail server. Jika aplikasi dijalankan di jaringan publik, gunakan HTTPS dan `APP_BASE_URL` dengan URL HTTPS.
 
-Database SQLite bernama `db_ews` dibuat otomatis di `storage/db_ews.sqlite`, di luar direktori publik. Lokasinya dapat diubah dengan variabel lingkungan `EWS_DB_PATH`. Direktori database harus dapat ditulis oleh proses PHP.
+Database memakai MySQL/MariaDB. Atur koneksi di `.env`: `DB_HOST`, `DB_PORT`, `DB_DATABASE` (default `db_ews`), `DB_USERNAME`, `DB_PASSWORD` (atau `DB_SOCKET`). Buat database kosongnya (`CREATE DATABASE db_ews CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;`); skema `database/mysql_schema.sql` dipasang otomatis saat aplikasi pertama kali dibuka. Database bisa dikelola dengan klien MySQL biasa (TablePlus, DBeaver, phpMyAdmin, dll.). Waktu disimpan sebagai Unix timestamp (detik, UTC).
+
+**Pindah dari SQLite lama:** `php bin/migrate-sqlite-to-mysql.php [storage/db_ews.sqlite]` menyalin seluruh data ke database MySQL di `.env` (tambahkan `--force` untuk menimpa isi MySQL). File SQLite tidak diubah. Berkas seed di `database/*.sql` di bawah ini masih berformat SQLite; untuk data baru, gunakan migrasi ini atau isi lewat aplikasi.
 
 ## Membuat administrator pertama
 
@@ -152,7 +154,7 @@ Menu `?page=dashboard&section=river` (grup Pemantauan): menampilkan lokasi berba
 
 Menu **Pemantauan → Monitoring pasang surut** menampilkan pos pantai/muara (bahaya `coastal_tide`) beserta tinggi pasang terbaru. Status Normal/Waspada/Siaga/Awas dihitung dari ambang `tide_height` yang berstatus approved (cm di Parameter dikonversi ke meter).
 
-- Endpoint JSON: `GET /?page=api-tide-feed` (wajib login, dibatasi cakupan wilayah). Halaman memperbarui diri tiap 15 detik.
+- Endpoint JSON: `GET /?page=` (wajib login, dibatasi cakupan wilayah). Halaman memperbarui diri tiap 15 detik.
 - Tanpa konfigurasi, data berasal dari simulasi (tidak disimpan). Isi `APP_TIDE_FEED_URL` dengan URL http(s) API sensor asli; bila gagal, kembali ke simulasi.
 - Skema JSON: `{"generated_at": "...", "stations": [{"code": "DS-PAN-PALUH-KURAU", "observed_at": "...", "tide_level_m": 1.5, "change_1h_m": 0.2, "wave_height_m": 0.4, "wind_kmh": 18}]}`
 
@@ -197,3 +199,12 @@ Halaman detail sensor (`?page=sensor-detail&code=`) menampilkan filter tanggal (
 - Saat evaluator membuat kejadian atau mengeskalasi, email diantre ke anggota aktif grup penerima (kanal `email`) lalu dikirim setelah transaksi selesai; gagal dicoba ulang hingga 3 kali. Riwayat ada di tabel `notification_log`, tanpa duplikat per kejadian/tahap/alamat.
 - Email reset password dan undangan juga memakai SMTP bila dikonfigurasi.
 - WhatsApp/SMS belum didukung; tercatat sebagai `skipped`.
+
+## Data live dari backend EWS & penyimpanan ke database
+- Isi `EWS_API_TOKEN` di `.env` (lihat `.env.example`). Alamat API bisa diganti lewat `EWS_SENSOR_API_URL`; respons di-cache `EWS_API_CACHE_SECONDS` detik (default 60) di `storage/cache/` agar backend tidak dipanggil berulang.
+- Lokasi dicocokkan ke perangkat backend (`26WDS..`, katalog `EWS_DEVICES` di `app/ews_api.php`) **tanpa bergantung kode lokasi**, sehingga database tiap server boleh berbeda. Urutan: (1) sensor lokasi dengan protokol **HTTP API** dan **Endpoint** = ID perangkat, (2) kode lokasi = ID perangkat, (3) koordinat terdekat dengan jenis bahaya sama dalam radius `EWS_MATCH_RADIUS_M` (default 2000 m).
+- Cek hasilnya di server: `php bin/ews-devices.php` (lokasi yang tidak cocok, perangkat tanpa lokasi, lokasi tanpa sensor). `php bin/ews-devices.php --apply` menyimpan hasil pencocokan ke Endpoint sensor agar permanen.
+- Halaman monitoring (cuaca, sungai, pasang surut, tornado) membaca data hari ini langsung dari backend. Bila token/API bermasalah, halaman menampilkan "Sensor tidak tersedia" (tidak ada data simulasi).
+- Simpan ke database: `php bin/sync-ews.php` (cron tiap menit: `* * * * * php /path/bin/sync-ews.php`). Pembacaan baru disimpan ke `sensor_readings` lewat validasi ingest yang sama (duplikat, rentang valid, terlambat), lalu aturan peringatan dievaluasi sehingga kejadian dan notifikasi dibuat otomatis. Opsi `--days=N` mengambil N hari terakhir (maks. 31).
+- Konversi: tinggi air/pasang dari `tinggi_air`/`water_height_mm` (mm) ke satuan sensor; curah hujan backend berupa akumulasi harian sehingga disimpan sebagai intensitas (mm/jam) dari selisih antar-pembacaan; kecepatan angin disimpan apa adanya.
+

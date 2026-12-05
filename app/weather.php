@@ -92,54 +92,143 @@ function weather_dummy_history(string $code): array
     return $rows;
 }
 
-// Bila APP_WEATHER_FEED_URL diatur, JSON dibaca dari sumber asli (skema sama); gagal => kembali ke simulasi.
-function weather_fetch_feed(array $codes): array
-{
-    $url = (string) (getenv('APP_WEATHER_FEED_URL') ?: '');
-    if ($url !== '' && preg_match('#^https?://#i', $url) === 1) {
-        $context = stream_context_create(['http' => ['timeout' => 5, 'ignore_errors' => false]]);
-        $raw = @file_get_contents($url, false, $context);
-        $data = is_string($raw) ? json_decode($raw, true) : null;
-        if (is_array($data) && is_array($data['stations'] ?? null)) {
-            $data['stations'] = array_values(array_filter(
-                $data['stations'],
-                static fn(mixed $row): bool => is_array($row) && in_array($row['code'] ?? null, $codes, true)
-            ));
-            $data['source'] = 'live';
-            $data['generated_at'] ??= gmdate('c');
 
-            return $data;
-        }
+// Pembacaan cuaca hari ini untuk satu lokasi, dari perangkat backend yang dipetakan.
+function weather_sensor_today(string $code, string $today): array
+{
+    $rows = [];
+    foreach (ews_api_rows_for_date(ews_device_id($code), $today) as $item) {
+        $at = $item['_at'];
+        $rows[] = [
+            'id' => isset($item['id']) ? (int) $item['id'] : null,
+            'code' => $code,
+            'ews_id' => (string) $item['ews_id'],
+            'tanggal' => $today,
+            'waktu' => (string) $item['waktu'],
+            'observed_at' => $at->format(DATE_ATOM),
+            // curah_hujan dari backend adalah akumulasi harian (mm).
+            'rain_total_mm' => ews_api_number($item['curah_hujan'] ?? null),
+            'rain_mm_h' => null,
+            'temperature_c' => ews_api_number($item['suhu'] ?? null),
+            'humidity_pct' => ews_api_number($item['kelembapan'] ?? null),
+            'wind_kmh' => ews_api_number($item['kecepatan_angin'] ?? null),
+            'wind_deg' => ews_api_number($item['derajat_angin'] ?? null),
+            'wind_direction' => is_string($item['arah_angin'] ?? null) ? trim($item['arah_angin']) : null,
+            'pressure_hpa' => ews_api_number($item['tekanan'] ?? null),
+            '_ts' => $at->getTimestamp(),
+        ];
     }
 
-    return weather_dummy_feed($codes);
+    // Intensitas hujan (mm/jam) dari selisih akumulasi pada interval valid <= 15 menit.
+    $prevTotal = null;
+    $prevTime = null;
+    foreach ($rows as &$row) {
+        $total = $row['rain_total_mm'];
+        if ($total !== null && $prevTotal !== null && $prevTime !== null) {
+            $elapsed = $row['_ts'] - $prevTime;
+            if ($elapsed > 0 && $elapsed <= 900 && $total >= $prevTotal) {
+                $row['rain_mm_h'] = round(($total - $prevTotal) * 3600 / $elapsed, 2);
+            }
+        }
+        if ($total !== null) {
+            $prevTotal = $total;
+            $prevTime = $row['_ts'];
+        }
+        unset($row['_ts']);
+    }
+    unset($row);
+
+    return $rows;
 }
 
-function handle_weather_feed(array $user): never
+function weather_fetch_feed(array $codes, bool $history = false): array
 {
-    header('Content-Type: application/json; charset=utf-8');
-    if (!user_has_permission($user, 'dashboard') && $user['role'] !== 'system_admin') {
-        http_response_code(403);
-        echo '{"error":"forbidden"}';
-        exit;
+    $now = new DateTimeImmutable('now', new DateTimeZone('Asia/Jakarta'));
+    $today = $now->format('Y-m-d');
+    $feed = [
+        'source' => 'live',
+        'date' => $today,
+        'generated_at' => $now->format(DATE_ATOM),
+        'refresh_seconds' => 300,
+        'stations' => [],
+        'data' => [],
+        'latest' => null,
+    ];
+
+    foreach ($codes as $code) {
+        $list = weather_sensor_today((string) $code, $today);
+        $last = $list === [] ? null : $list[count($list) - 1];
+        // stations tetap ARRAY agar dashboard lama kompatibel.
+        $feed['stations'][] = ['code' => (string) $code] + ($last ?? []);
+        if ($history) {
+            array_push($feed['data'], ...$list);
+        }
+        if (count($codes) === 1) {
+            $feed['latest'] = $last;
+        }
     }
-    $codes = array_map(static fn(array $s): string => (string) $s['code'], weather_stations($user));
+    if ($history && count($codes) === 1) {
+        $feed['history'] = $feed['data'];
+    }
+
+    return $feed;
+}
+
+
+function handle_weather_feed(array $user): never{
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+
+    if (
+        ($user['role'] ?? '') !== 'system_admin' &&
+        !user_has_permission($user, 'dashboard')
+    ) {
+        http_response_code(403);
+        exit('{"error":"forbidden"}');
+    }
+
+    $codes = array_map(
+        static fn(array $s): string => (string) $s['code'],
+        weather_stations($user)
+    );
+
     $only = $_GET['code'] ?? null;
-    if (is_string($only)) {
+
+    if ($only !== null && !is_string($only)) {
+        http_response_code(400);
+        exit('{"error":"invalid_code"}');
+    }
+
+    if ($only !== null) {
         if (!in_array($only, $codes, true)) {
             http_response_code(404);
-            echo '{"error":"not_found"}';
-            exit;
+            exit('{"error":"not_found"}');
         }
+
         $codes = [$only];
     }
-    $feed = weather_fetch_feed($codes);
-    if (is_string($only) && ($_GET['history'] ?? '') === '1') {
-        $feed['history'] = $feed['source'] === 'dummy' ? weather_dummy_history($only) : [];
+
+    try {
+        $feed = weather_fetch_feed(
+            $codes,
+            $only !== null &&
+            ($_GET['history'] ?? '') === '1'
+        );
+
+        echo json_encode(
+            $feed,
+            JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE
+        );
+    } catch (Throwable $e) {
+        error_log('[WEATHER FEED] ' . $e->getMessage());
+
+        http_response_code(502);
+        echo '{"error":"sensor_api_unavailable"}';
     }
-    echo json_encode($feed, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+
     exit;
 }
+
 
 function weather_find_station(array $user, string $code): ?array
 {

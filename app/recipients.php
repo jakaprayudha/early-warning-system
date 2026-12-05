@@ -20,8 +20,8 @@ function mask_phone(string $phone): string
 function group_usage_count(string $name): int
 {
     $statement = db()->prepare(
-        'SELECT (SELECT COUNT(*) FROM alert_rules WHERE recipient_group = :n COLLATE NOCASE)
-              + (SELECT COUNT(*) FROM alert_rule_escalations WHERE recipient_group = :n COLLATE NOCASE)'
+        'SELECT (SELECT COUNT(*) FROM alert_rules WHERE recipient_group = :n)
+              + (SELECT COUNT(*) FROM alert_rule_escalations WHERE recipient_group = :n)'
     );
     $statement->execute(['n' => $name]);
 
@@ -47,11 +47,11 @@ function list_recipient_groups(array $user, array $filters = []): array
          JOIN regions ON regions.id = recipient_groups.region_id
          LEFT JOIN hazard_types ON hazard_types.code = recipient_groups.hazard_code
          WHERE ' . implode(' AND ', $where) . '
-         ORDER BY recipient_groups.is_active DESC, recipient_groups.name COLLATE NOCASE'
+         ORDER BY recipient_groups.is_active DESC, recipient_groups.name'
     );
     $statement->execute($params);
     $groups = $statement->fetchAll();
-    $members = db()->prepare('SELECT * FROM recipient_members WHERE group_id = ? ORDER BY is_active DESC, name COLLATE NOCASE');
+    $members = db()->prepare('SELECT * FROM recipient_members WHERE group_id = ? ORDER BY is_active DESC, name');
     foreach ($groups as &$group) {
         $members->execute([$group['id']]);
         $group['members'] = $members->fetchAll();

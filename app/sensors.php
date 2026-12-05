@@ -81,15 +81,15 @@ function list_sensors(array $user, array $filters = []): array
     }
     $query = trim((string) ($filters['q'] ?? ''));
     if ($query !== '') {
-        $where[] = "(sensors.name LIKE ? ESCAPE '\\' OR sensors.code LIKE ? ESCAPE '\\')";
-        $like = '%' . addcslashes($query, '%_\\') . '%';
+        $where[] = "(sensors.name LIKE ? ESCAPE '!' OR sensors.code LIKE ? ESCAPE '!')";
+        $like = '%' . sql_like_escape($query) . '%';
         array_push($params, $like, $like);
     }
     $statement = db()->prepare(
         'SELECT sensors.*, monitoring_locations.name AS location_name
          FROM sensors JOIN monitoring_locations ON monitoring_locations.id = sensors.location_id
          WHERE ' . implode(' AND ', $where) . '
-         ORDER BY sensors.name COLLATE NOCASE'
+         ORDER BY sensors.name'
     );
     $statement->execute($params);
     $sensors = $statement->fetchAll();
@@ -283,7 +283,7 @@ function record_sensor_heartbeat(array $user, int $sensorId, string $value, stri
         }
         $now = time();
         $statement = $connection->prepare(
-            'UPDATE sensors SET last_heartbeat_at = :now, last_data_at = :now, last_value = :value,
+            'UPDATE sensors SET last_heartbeat_at = :now, last_data_at = :now, `last_value` = :value,
                     updated_by = :actor, updated_at = :now WHERE id = :id'
         );
         $statement->execute(['now' => $now, 'value' => $value, 'actor' => $user['id'], 'id' => $sensorId]);
@@ -391,9 +391,9 @@ function save_sensor_specs(array $user, int $sensorId, array $data, string $reas
         $connection->prepare(
             'INSERT INTO sensor_specs (sensor_id, ' . implode(', ', $columns) . ', updated_by, updated_at)
              VALUES (:sensor_id, :' . implode(', :', $columns) . ', :updated_by, :updated_at)
-             ON CONFLICT(sensor_id) DO UPDATE SET '
-            . implode(', ', array_map(static fn(string $c): string => $c . ' = excluded.' . $c, $columns))
-            . ', updated_by = excluded.updated_by, updated_at = excluded.updated_at'
+             ON DUPLICATE KEY UPDATE '
+            . implode(', ', array_map(static fn(string $c): string => $c . ' = VALUES(' . $c . ')', $columns))
+            . ', updated_by = VALUES(updated_by), updated_at = VALUES(updated_at)'
         )->execute($data + ['sensor_id' => $sensorId, 'updated_by' => $user['id'], 'updated_at' => time()]);
         location_audit((int) $user['id'], 'sensor.specs_updated', ['sensor_id' => $sensorId, 'code' => $sensor['code']] + $data, $reason);
         $connection->commit();
@@ -448,7 +448,7 @@ function sensor_history(int $sensorId, int $start, int $end, int $limit = 100000
     $statement = db()->prepare(
         'SELECT id, value, raw_value, status, channel, note, COALESCE(source_ts, received_at) AS at
          FROM sensor_readings
-         WHERE sensor_id = :id AND COALESCE(source_ts, received_at) BETWEEN CAST(:start AS INTEGER) AND CAST(:end AS INTEGER)
+         WHERE sensor_id = :id AND COALESCE(source_ts, received_at) BETWEEN CAST(:start AS SIGNED) AND CAST(:end AS SIGNED)
          ORDER BY at ASC, id ASC LIMIT ' . $limit
     );
     $statement->execute(['id' => $sensorId, 'start' => $start, 'end' => $end]);
