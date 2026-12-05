@@ -251,6 +251,12 @@ function dashboard_sections(array $user): array
             'permission' => 'manage_access',
             'page' => 'admin',
         ],
+        'email' => [
+            'label' => 'Integrasi email',
+            'group' => 'Administrasi',
+            'icon' => '✉',
+            'permission' => 'manage_access',
+        ],
         'audit' => [
             'label' => 'Audit aktivitas',
             'group' => 'Administrasi',
@@ -417,6 +423,7 @@ function render_dashboard(array $user, string $section = 'overview'): void
         'integrations' => ['Integrasi data', 'OPERASIONAL SISTEM'],
         'reports' => ['Laporan & ekspor', 'OPERASIONAL SISTEM'],
         'health' => ['Kesehatan sistem', 'OPERASIONAL SISTEM'],
+        'email' => ['Integrasi email', 'PENGATURAN SISTEM'],
         'audit' => ['Audit aktivitas', 'TATA KELOLA & AUDIT'],
     ];
     [$title, $eyebrow] = $metadata[$section];
@@ -454,6 +461,8 @@ function render_dashboard(array $user, string $section = 'overview'): void
         render_health_page($user);
     } elseif ($section === 'audit') {
         render_audit_page($user);
+    } elseif ($section === 'email') {
+        render_mail_settings_page($user, flash('message'), flash('error'));
     } elseif ($section === 'integrations') {
         render_integrations_page($user, flash('message'), flash('error'), flash('token'));
     } elseif ($section === 'locations') {

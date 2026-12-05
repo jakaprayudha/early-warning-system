@@ -4,7 +4,7 @@ Portal autentikasi awal EWS menggunakan PHP native, MySQL/MariaDB, HTML, CSS, da
 
 ## Kebutuhan
 
-- PHP 8.1 atau lebih baru dengan ekstensi `pdo_mysql`, serta MySQL 8.0.16+ atau MariaDB 10.4+
+- PHP 8.1 atau lebih baru dengan ekstensi `pdo_mysql` dan `sodium`, serta MySQL 8.0.16+ atau MariaDB 10.4+
 - Konfigurasi pengiriman email PHP (`mail()`) untuk reset password
 
 ## Menjalankan secara lokal
@@ -18,6 +18,8 @@ APP_BASE_URL=http://localhost:8000 APP_MAIL_FROM=no-reply@example.test php -S lo
 `APP_MAIL_FROM` harus diganti dengan alamat pengirim yang diizinkan oleh konfigurasi mail server. Jika aplikasi dijalankan di jaringan publik, gunakan HTTPS dan `APP_BASE_URL` dengan URL HTTPS.
 
 Database memakai MySQL/MariaDB. Atur koneksi di `.env`: `DB_HOST`, `DB_PORT`, `DB_DATABASE` (default `db_ews`), `DB_USERNAME`, `DB_PASSWORD` (atau `DB_SOCKET`). Buat database kosongnya (`CREATE DATABASE db_ews CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;`); skema `database/mysql_schema.sql` dipasang otomatis saat aplikasi pertama kali dibuka. Database bisa dikelola dengan klien MySQL biasa (TablePlus, DBeaver, phpMyAdmin, dll.). Waktu disimpan sebagai Unix timestamp (detik, UTC).
+
+**Migrasi database:** perubahan skema untuk database yang sudah berjalan ada di `database/migrations/*.sql`. Setelah memperbarui kode (lokal maupun live), jalankan `php bin/migrate.php` — hanya migrasi yang belum pernah diterapkan yang dijalankan (dicatat di tabel `schema_migrations`). `php bin/migrate.php status` menampilkan daftar, `--dry-run` hanya menampilkan yang akan diterapkan. Database baru yang dipasang otomatis dari `mysql_schema.sql` sudah berisi tabel yang sama; menjalankan migrasi di atasnya aman (idempoten).
 
 **Pindah dari SQLite lama:** `php bin/migrate-sqlite-to-mysql.php [storage/db_ews.sqlite]` menyalin seluruh data ke database MySQL di `.env` (tambahkan `--force` untuk menimpa isi MySQL). File SQLite tidak diubah. Berkas seed di `database/*.sql` di bawah ini masih berformat SQLite; untuk data baru, gunakan migrasi ini atau isi lewat aplikasi.
 
@@ -130,7 +132,7 @@ Menu `?page=admin`: ringkasan akun, pencarian/filter (nama, email, peran, status
 
 ## Audit aktivitas
 
-Menu `?page=dashboard&section=audit` (izin `manage_access`): tampilan baca-saja yang menggabungkan audit konfigurasi/akses, jenis bahaya, dan penanganan kejadian. Filter: kata kunci, sumber, pelaku, aksi, dan periode; paginasi 25 catatan; detail JSON bisa dibuka; ekspor CSV (maks. 10.000 baris, UTC) yang juga dicatat di audit. Tidak ada fitur ubah/hapus.
+Menu `?page=dashboard&section=audit` (izin `manage_access`): tampilan baca-saja yang menggabungkan aktivitas login & sesi (login, gagal login, logout, pendaftaran, reset password — dengan IP dan browser), audit konfigurasi/akses (termasuk pengaturan email), jenis bahaya, dan penanganan kejadian. Filter: kata kunci, sumber, pelaku, aksi, dan periode; paginasi 25 catatan; detail JSON bisa dibuka; ekspor CSV (maks. 10.000 baris, UTC) yang juga dicatat di audit. Tidak ada fitur ubah/hapus.
 
 ## Data demo utama: Deli Serdang
 
@@ -195,7 +197,10 @@ Kartu titik di Monitoring tornado punya tautan **Buka monitoring penuh** ke `/?p
 Halaman detail sensor (`?page=sensor-detail&code=`) menampilkan filter tanggal (maks. 1 tahun), ringkasan min/maks/rata-rata, grafik, dan tabel 200 data terbaru. "Ekspor CSV" (`?page=sensor-export`) mengunduh data lengkap rentang tersebut. Data berasal dari `sensor_readings` (API/CSV/manual).
 
 ## Notifikasi email (SMTP)
-- Salin `.env.example` menjadi `.env` (sudah di-ignore git) dan isi `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE` (`starttls`/`ssl`/`none`), `SMTP_USER`, `SMTP_PASS`, `APP_MAIL_FROM`, `APP_BASE_URL`. Untuk Gmail gunakan App Password.
+- Atur lewat menu **Administrasi → Integrasi email** (`?page=dashboard&section=email`, khusus administrator sistem): host, port, enkripsi (`starttls`/`ssl`/`none`), username, password, email dan nama pengirim, serta tombol **Kirim email uji**. Pengaturan disimpan di tabel `app_settings` (butuh migrasi `20261205_01_app_settings.sql`); password dienkripsi (sodium) dan tidak pernah ditampilkan lagi — kosongkan kolom password untuk mempertahankan yang tersimpan. Setiap perubahan dan uji kirim tercatat di Audit aktivitas.
+- Kunci enkripsi: `APP_KEY` di `.env` bila diisi (teks acak panjang; samakan di semua server yang berbagi/menyinkronkan database), selain itu `storage/app.key` yang dibuat otomatis. Bila kunci berbeda (mis. data disalin dengan `bin/db-sync.php` ke server lain), halaman menandai password "tidak dapat dibuka" dan password cukup diisi ulang.
+- Selama menu belum diisi, aplikasi tetap memakai `.env` (cara lama): `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `APP_MAIL_FROM`, `APP_MAIL_FROM_NAME`. Tombol **Salin dari .env ke database** memindahkannya; setelah itu baris-baris tersebut boleh dihapus dari `.env`. Untuk Gmail gunakan App Password.
+- **Pindah di server live:** perbarui kode → `php bin/migrate.php` → buka menu Integrasi email → **Salin dari .env ke database** (atau isi manual) → **Kirim email uji** → hapus baris SMTP dari `.env`.
 - Saat evaluator membuat kejadian atau mengeskalasi, email diantre ke anggota aktif grup penerima (kanal `email`) lalu dikirim setelah transaksi selesai; gagal dicoba ulang hingga 3 kali. Riwayat ada di tabel `notification_log`, tanpa duplikat per kejadian/tahap/alamat.
 - Email reset password dan undangan juga memakai SMTP bila dikonfigurasi.
 - WhatsApp/SMS belum didukung; tercatat sebagai `skipped`.

@@ -1,23 +1,25 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/settings.php';
+
+// Konfigurasi SMTP yang berlaku: dari menu Integrasi email (database) bila sudah diisi,
+// selain itu dari .env (SMTP_*, APP_MAIL_FROM*). null bila belum lengkap.
 function smtp_config(): ?array
 {
-    $host = env_value('SMTP_HOST');
-    $from = env_value('APP_MAIL_FROM') ?? env_value('SMTP_USER');
-    if ($host === null || $from === null || filter_var($from, FILTER_VALIDATE_EMAIL) === false) {
+    $settings = mail_settings();
+    if ($settings['host'] === '' || filter_var($settings['from'], FILTER_VALIDATE_EMAIL) === false) {
         return null;
     }
-    $secure = strtolower(env_value('SMTP_SECURE', 'starttls') ?? 'starttls');
 
     return [
-        'host' => $host,
-        'port' => (int) env_value('SMTP_PORT', $secure === 'ssl' ? '465' : '587'),
-        'user' => env_value('SMTP_USER', '') ?? '',
-        'pass' => str_replace(' ', '', env_value('SMTP_PASS', '') ?? ''),
-        'secure' => in_array($secure, ['starttls', 'ssl', 'none'], true) ? $secure : 'starttls',
-        'from' => $from,
-        'from_name' => env_value('APP_MAIL_FROM_NAME', 'Early Warning System') ?? 'Early Warning System',
+        'host' => $settings['host'],
+        'port' => $settings['port'],
+        'user' => $settings['user'],
+        'pass' => $settings['pass'],
+        'secure' => $settings['secure'],
+        'from' => $settings['from'],
+        'from_name' => $settings['from_name'],
     ];
 }
 
@@ -59,7 +61,7 @@ function send_smtp_mail(string $to, string $subject, string $body): void
 {
     $config = smtp_config();
     if ($config === null) {
-        throw new RuntimeException('SMTP belum dikonfigurasi (SMTP_HOST, SMTP_USER, SMTP_PASS, APP_MAIL_FROM).');
+        throw new RuntimeException('SMTP belum dikonfigurasi: isi menu Integrasi email (atau SMTP_* di .env).');
     }
     if (filter_var($to, FILTER_VALIDATE_EMAIL) === false) {
         throw new InvalidArgumentException('Alamat email tujuan tidak valid.');

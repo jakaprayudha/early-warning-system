@@ -26,6 +26,8 @@ require dirname(__DIR__) . '/app/health.php';
 require dirname(__DIR__) . '/app/health_views.php';
 require dirname(__DIR__) . '/app/audit.php';
 require dirname(__DIR__) . '/app/audit_views.php';
+require_once dirname(__DIR__) . '/app/settings.php';
+require dirname(__DIR__) . '/app/settings_views.php';
 require dirname(__DIR__) . '/app/weather.php';
 require dirname(__DIR__) . '/app/weather_views.php';
 require dirname(__DIR__) . '/app/river.php';
@@ -704,6 +706,69 @@ if ($page === 'dashboard'
         flash('error', 'Nama kelompok sudah digunakan atau data masih terkait.');
     }
     redirect_to('/?page=dashboard&section=recipients');
+}
+if ($page === 'dashboard'
+    && ($_GET['section'] ?? '') === 'email'
+    && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (!user_has_permission($user, 'manage_access')) {
+        http_response_code(403);
+        render_access_denied();
+        exit;
+    }
+    if (!csrf_is_valid()) {
+        flash('error', 'Sesi formulir tidak valid. Muat ulang halaman lalu coba lagi.');
+        redirect_to('/?page=dashboard&section=email');
+    }
+    $actorId = (int) $user['id'];
+    try {
+        $action = post_value('action');
+        if ($action === 'save') {
+            $current = mail_settings();
+            $keep = $current['source'] === 'database' && !$current['pass_unreadable'] ? $current['pass'] : '';
+            save_mail_settings(mail_settings_validate($_POST, $keep), $actorId);
+            flash('message', 'Pengaturan email disimpan. Kirim email uji untuk memastikan koneksi berhasil.');
+        } elseif ($action === 'import_env') {
+            $env = mail_env_settings();
+            if ($env['host'] === '') {
+                throw new InvalidArgumentException('.env tidak berisi pengaturan SMTP.');
+            }
+            save_mail_settings(mail_settings_validate($env, ''), $actorId, 'mail_imported');
+            flash('message', 'Pengaturan email dari .env disalin ke database. Baris SMTP_* dan APP_MAIL_FROM* di .env sekarang boleh dihapus.');
+        } elseif ($action === 'clear') {
+            clear_mail_settings($actorId);
+            flash('message', 'Pengaturan email di database dihapus; aplikasi kembali memakai .env.');
+        } elseif ($action === 'test') {
+            $to = strtolower(trim(post_value('to')));
+            if (filter_var($to, FILTER_VALIDATE_EMAIL) === false) {
+                throw new InvalidArgumentException('Alamat tujuan email uji tidak valid.');
+            }
+            $source = mail_settings()['source'];
+            try {
+                send_smtp_mail(
+                    $to,
+                    'Email uji Early Warning System',
+                    "Email ini dikirim dari menu Integrasi email untuk menguji koneksi SMTP.\n\n"
+                    . 'Dikirim oleh: ' . $user['name'] . "\nWaktu: " . date('d M Y H:i:s T') . "\n"
+                );
+            } catch (Throwable $sendError) {
+                record_settings_event($actorId, 'mail_tested', ['to' => $to, 'source' => $source, 'ok' => false, 'error' => mb_substr($sendError->getMessage(), 0, 300)]);
+                throw new RuntimeException('Email uji gagal: ' . $sendError->getMessage());
+            }
+            record_settings_event($actorId, 'mail_tested', ['to' => $to, 'source' => $source, 'ok' => true]);
+            flash('message', 'Email uji terkirim ke ' . $to . '. Periksa kotak masuk (atau folder spam).');
+        } else {
+            throw new InvalidArgumentException('Aksi tidak dikenal.');
+        }
+    } catch (PDOException $error) {
+        // PDOException turunan RuntimeException: tangkap lebih dulu agar error SQL tidak tampil mentah.
+        if (!settings_table_missing($error)) {
+            throw $error;
+        }
+        flash('error', 'Tabel pengaturan belum ada. Jalankan migrasi: php bin/migrate.php');
+    } catch (InvalidArgumentException | RuntimeException $error) {
+        flash('error', $error->getMessage());
+    }
+    redirect_to('/?page=dashboard&section=email');
 }
 if ($page === 'dashboard'
     && ($_GET['section'] ?? '') === 'integrations'

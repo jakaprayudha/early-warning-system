@@ -48,8 +48,9 @@ function health_service_checks(): array
     $https = (($_SERVER['HTTPS'] ?? '') === 'on') || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
     $checks[] = ['Koneksi aman (HTTPS)', $https ? 'ok' : 'warn', $https ? 'Permintaan memakai HTTPS.' : 'Permintaan ini tidak memakai HTTPS; wajib untuk produksi.'];
     $checks[] = ['Versi PHP', version_compare(PHP_VERSION, '8.1.0', '>=') ? 'ok' : 'fail', PHP_VERSION];
-    $missing = array_filter(['pdo_mysql', 'mbstring', 'json'], static fn(string $ext): bool => !extension_loaded($ext));
-    $checks[] = ['Ekstensi PHP', $missing === [] ? 'ok' : 'fail', $missing === [] ? 'pdo_mysql, mbstring, json tersedia.' : 'Tidak ada: ' . implode(', ', $missing)];
+    $extensions = ['pdo_mysql', 'mbstring', 'json', 'sodium'];
+    $missing = array_filter($extensions, static fn(string $ext): bool => !extension_loaded($ext));
+    $checks[] = ['Ekstensi PHP', $missing === [] ? 'ok' : 'fail', $missing === [] ? implode(', ', $extensions) . ' tersedia.' : 'Tidak ada: ' . implode(', ', $missing)];
 
     return $checks;
 }

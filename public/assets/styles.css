@@ -1407,3 +1407,21 @@ body.lp-sim-open { overflow: hidden; }
     .lp-btn, .lp-hazard, .lp-feature, .lp-roles li { transition: none; }
     .lp-sim[open], .lp-sim-halo, .lp-sim-log-item, .lp-sim-status .lp-level, .lp-sim-live .live-dot { animation: none !important; }
 }
+
+/* Integrasi email (menu Administrasi) */
+.mail-settings .hazard-create-panel { margin-top: 16px; }
+.mail-status { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 28px; margin-bottom: 4px; padding: 18px 20px; }
+.mail-status-label { display: block; margin-bottom: 7px; color: #929da0; font-size: 10px; }
+.mail-status dl { display: flex; flex-wrap: wrap; gap: 12px 28px; margin: 0; }
+.mail-status dt { color: #929da0; font-size: 10px; }
+.mail-status dd { margin: 4px 0 0; color: #314751; font-size: 12px; font-weight: 650; overflow-wrap: anywhere; }
+.mail-form .mail-form-actions { grid-column: 1 / -1; }
+.mail-test-form { grid-template-columns: minmax(0, 1fr) auto; max-width: 560px; }
+.mail-test-form .save-button:disabled { opacity: .5; cursor: not-allowed; }
+.mail-env-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.mail-env-actions form { margin: 0; }
+.mail-secondary { display: inline-flex; align-items: center; min-height: 38px; margin: 0; padding: 0 14px; border: 1px solid #cce7dc; border-radius: 6px; background: #edf8f2; color: #24765e; font: 700 11px "Avenir Next", Avenir, "Segoe UI", sans-serif; cursor: pointer; width: auto; }
+.mail-secondary.danger { border-color: #f1c8c5; background: #fff4f3; color: #a13e3a; }
+@media (max-width: 760px) {
+    .mail-test-form { grid-template-columns: 1fr; }
+}
