@@ -76,6 +76,32 @@ function sign_in(int $userId): void
     unset($_SESSION['csrf_token']);
 }
 
+// Catat aktivitas login/sesi ke log audit (sumber "Login & sesi"), beserta alamat IP dan browser.
+// $userId: akun yang bersangkutan (null bila email tidak terdaftar).
+function record_auth_event(?int $userId, string $action, array $details = [], string $reason = ''): void
+{
+    try {
+        db()->prepare(
+            'INSERT INTO access_audit_log (actor_id, target_user_id, action, details, reason, created_at)
+             VALUES (:actor, :target, :action, :details, :reason, :now)'
+        )->execute([
+            // Login gagal: pelakunya belum tentu pemilik akun, jadi akun hanya dicatat sebagai target.
+            'actor' => $action === 'login_failed' ? null : $userId,
+            'target' => $userId,
+            'action' => 'auth.' . $action,
+            'details' => json_encode($details + [
+                'ip' => (string) ($_SERVER['REMOTE_ADDR'] ?? ''),
+                'browser' => mb_substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 200),
+            ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE),
+            'reason' => $reason,
+            'now' => time(),
+        ]);
+    } catch (Throwable $error) {
+        // Log audit tidak boleh menggagalkan login/logout.
+        error_log('Gagal mencatat audit ' . $action . ': ' . $error->getMessage());
+    }
+}
+
 function verify_stored_password(string $password, string $storedHash): bool
 {
     if (password_verify($password, $storedHash)) {
@@ -990,6 +1016,8 @@ function issue_password_reset(string $email): bool
         throw $error;
     }
 
+    record_auth_event((int) $user['id'], 'reset_requested', ['email' => $user['email']]);
+
     if (!send_password_reset($user['email'], $user['name'], $token)) {
         error_log('Password reset email delivery failed for user ID ' . $user['id'] . '.');
         return false;
@@ -1049,6 +1077,7 @@ function update_password_from_token(string $token, string $password): bool
         $delete = $connection->prepare('DELETE FROM password_reset_tokens WHERE user_id = :id');
         $delete->execute(['id' => $userId]);
         $connection->commit();
+        record_auth_event((int) $userId, 'password_reset');
 
         return true;
     } catch (Throwable $error) {
