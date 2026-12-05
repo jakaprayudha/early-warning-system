@@ -5,6 +5,8 @@ declare(strict_types=1);
 //   php bin/db-sync.php pull          prod  -> lokal  (menimpa data aplikasi di lokal)
 //   php bin/db-sync.php push --yes    lokal -> prod   (menimpa data aplikasi di prod)
 //   php bin/db-sync.php status        jumlah baris per tabel di kedua database
+// Tambahkan --skip=tabel1,tabel2 untuk tidak menyalin tabel tertentu (mis. --skip=app_settings:
+// password SMTP terenkripsi dengan kunci server asal dan tidak terbaca di server lain).
 // Koneksi lokal: DB_* di .env. Koneksi prod: PROD_DB_HOST, PROD_DB_PORT, PROD_DB_DATABASE,
 // PROD_DB_USERNAME, PROD_DB_PASSWORD di .env.
 // Hanya tabel aplikasi (database/mysql_schema.sql) yang disalin; tabel lain di database yang sama,
@@ -95,6 +97,18 @@ $args = array_slice($argv, 1);
 $command = $args[0] ?? 'status';
 preg_match_all('/CREATE TABLE IF NOT EXISTS (\w+)/', (string) file_get_contents(dirname(__DIR__) . '/database/mysql_schema.sql'), $match);
 $tables = $match[1];
+foreach ($args as $arg) {
+    if (str_starts_with($arg, '--skip=')) {
+        $skip = array_filter(array_map('trim', explode(',', substr($arg, 7))));
+        $unknown = array_diff($skip, $tables);
+        if ($unknown !== []) {
+            fwrite(STDERR, 'Gagal: tabel tidak dikenal di --skip: ' . implode(', ', $unknown) . "\n");
+            exit(1);
+        }
+        $tables = array_values(array_diff($tables, $skip));
+        echo 'Dilewati: ', implode(', ', $skip), "\n";
+    }
+}
 
 try {
     $local = db();

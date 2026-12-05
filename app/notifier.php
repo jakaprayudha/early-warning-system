@@ -5,7 +5,8 @@ const NOTIFY_MAX_ATTEMPTS = 3;
 
 function notification_severity_label(string $severity): string
 {
-    return ['watch' => 'WASPADA', 'warning' => 'AWAS', 'danger' => 'BAHAYA', 'emergency' => 'DARURAT'][$severity] ?? strtoupper($severity);
+    // Sesuai alert_severities(): watch = Waspada, alert = Siaga, warning = Awas.
+    return ['watch' => 'WASPADA', 'alert' => 'SIAGA', 'warning' => 'AWAS'][$severity] ?? strtoupper($severity);
 }
 
 // Dijalankan di dalam transaksi evaluator: hanya mengantre; pengiriman dilakukan setelah commit.

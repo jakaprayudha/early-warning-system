@@ -57,7 +57,8 @@ function mail_header_safe(string $value): string
 }
 
 // Klien SMTP minimal (STARTTLS/SSL + AUTH LOGIN) tanpa dependensi eksternal.
-function send_smtp_mail(string $to, string $subject, string $body): void
+// $html opsional: dikirim sebagai multipart/alternative (teks biasa + HTML).
+function send_smtp_mail(string $to, string $subject, string $body, ?string $html = null): void
 {
     $config = smtp_config();
     if ($config === null) {
@@ -99,10 +100,19 @@ function send_smtp_mail(string $to, string $subject, string $body): void
             'Subject: ' . $encode(mail_header_safe($subject)),
             'Message-ID: <' . bin2hex(random_bytes(12)) . '@' . substr(strrchr($config['from'], '@'), 1) . '>',
             'MIME-Version: 1.0',
-            'Content-Type: text/plain; charset=UTF-8',
-            'Content-Transfer-Encoding: base64',
         ];
-        $message = implode("\r\n", $headers) . "\r\n\r\n" . chunk_split(base64_encode($body), 76, "\r\n");
+        $part = static fn(string $type, string $content): string => 'Content-Type: ' . $type . "; charset=UTF-8\r\n"
+            . "Content-Transfer-Encoding: base64\r\n\r\n" . chunk_split(base64_encode($content), 76, "\r\n");
+        if ($html === null) {
+            $message = implode("\r\n", $headers) . "\r\n" . $part('text/plain', $body);
+        } else {
+            $boundary = 'ews-' . bin2hex(random_bytes(12));
+            $headers[] = 'Content-Type: multipart/alternative; boundary="' . $boundary . '"';
+            $message = implode("\r\n", $headers) . "\r\n\r\n"
+                . '--' . $boundary . "\r\n" . $part('text/plain', $body)
+                . '--' . $boundary . "\r\n" . $part('text/html', $html)
+                . '--' . $boundary . "--\r\n";
+        }
         fwrite($socket, $message . "\r\n.\r\n");
         smtp_command($socket, null, [250]);
         smtp_command($socket, 'QUIT', [221]);

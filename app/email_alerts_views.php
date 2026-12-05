@@ -1,0 +1,192 @@
+<?php
+declare(strict_types=1);
+
+function render_email_alerts_page(array $user, ?string $message, ?string $error): void
+{
+    try {
+        db()->query('SELECT 1 FROM email_alert_state LIMIT 1');
+        db()->query('SELECT 1 FROM email_outbox LIMIT 1');
+        db()->query('SELECT 1 FROM app_settings LIMIT 1');
+    } catch (PDOException $missing) {
+        if ((int) ($missing->errorInfo[1] ?? 0) !== 1146) {
+            throw $missing;
+        }
+        echo '<div class="hazard-admin"><div class="admin-error" role="alert">Tabel notifikasi belum ada di database ini. Jalankan migrasi di server: <code>php bin/migrate.php</code>, lalu muat ulang halaman.</div></div>';
+
+        return;
+    }
+    $config = email_alert_config();
+    $hazards = email_alert_hazards();
+    $levels = email_alert_levels();
+    $groups = email_alert_recipient_groups();
+    $smtp = mail_settings();
+    $states = email_alert_current_states();
+    $stats = email_alert_stats(time() - 86400);
+    $history = email_alert_history(25);
+    $lastRun = json_decode((string) settings_value('notify.last_run'), true);
+    $action = '/?page=dashboard&amp;section=notifications';
+    $csrf = e(csrf_token());
+
+    $sensorsByHazard = [];
+    foreach (email_alert_sensors() as $sensor) {
+        $hazard = email_alert_hazard_of((string) $sensor['param_code']);
+        if ($hazard !== null) {
+            $sensorsByHazard[$hazard][] = $sensor;
+        }
+    }
+    $kinds = [
+        'up' => 'Naik tingkat', 'down' => 'Turun tingkat', 'normal' => 'Kembali normal',
+        'offline' => 'Sensor tidak mengirim', 'online' => 'Sensor kembali', 'digest' => 'Ringkasan harian',
+    ];
+    $statusLabels = ['sent' => ['Terkirim', 'approval-approved'], 'pending' => ['Antre', 'approval-pending'], 'failed' => ['Gagal', 'approval-rejected'], 'skipped' => ['Tanpa penerima', 'approval-draft']];
+    ?>
+    <div class="hazard-admin notify-settings">
+        <p class="dashboard-message">Email otomatis ketika nilai sensor EWS melewati ambang (Waspada, Siaga, Awas), turun kembali, atau sensor berhenti mengirim data. Tingkat dihitung dari ambang yang disetujui di menu Ambang &amp; persetujuan — sama dengan warna di halaman monitoring — dan diperiksa setiap kali data tersinkron (tiap menit).</p>
+        <?php render_notices($message, $error); ?>
+
+        <section class="panel notify-status">
+            <div class="notify-status-main">
+                <span class="mail-status-label">Status notifikasi</span>
+                <span class="status-pill <?= $config['enabled'] ? 'approval-approved' : 'approval-draft' ?>"><?= $config['enabled'] ? 'Aktif' : 'Nonaktif' ?></span>
+            </div>
+            <dl>
+                <div><dt>Server email</dt><dd><?= $smtp['source'] === 'none' ? '<a href="/?page=dashboard&amp;section=email">Belum diatur →</a>' : e($smtp['host']) ?></dd></div>
+                <div><dt>Terkirim 24 jam</dt><dd><?= (int) $stats['sent'] ?></dd></div>
+                <div><dt>Antre / gagal</dt><dd><?= (int) $stats['pending'] ?> / <?= (int) $stats['failed'] ?></dd></div>
+                <div><dt>Pemeriksaan terakhir</dt><dd><?= is_array($lastRun) && isset($lastRun['at']) ? e(email_alert_time((int) $lastRun['at'])) : 'Belum pernah' ?></dd></div>
+            </dl>
+        </section>
+        <?php if ($smtp['source'] === 'none'): ?>
+            <div class="admin-error" role="alert">Server email belum diatur, sehingga email tidak dapat dikirim. Atur di menu <a href="/?page=dashboard&amp;section=email">Integrasi email</a>.</div>
+        <?php endif; ?>
+
+        <form class="notify-form" method="post" action="<?= $action ?>">
+            <input type="hidden" name="csrf_token" value="<?= $csrf ?>"><input type="hidden" name="action" value="save">
+
+            <section class="panel hazard-create-panel">
+                <label class="notify-master"><input type="checkbox" name="enabled" value="1" <?= $config['enabled'] ? 'checked' : '' ?>>
+                    <span><strong>Aktifkan notifikasi email EWS</strong><small>Saat pertama diaktifkan, tingkat setiap sensor dicatat dulu tanpa mengirim email; email dikirim mulai perubahan berikutnya.</small></span></label>
+            </section>
+
+            <section class="hazard-types-section">
+                <div class="section-heading"><div><p class="eyebrow">PER JENIS EWS</p><h2>Penerima &amp; batas tingkat</h2></div></div>
+                <div class="notify-hazards">
+                    <?php foreach ($hazards as $code => $hazard):
+                        $h = $config['hazards'][$code];
+                        $sensors = $sensorsByHazard[$code] ?? [];
+                        $recipientCount = count(email_alert_recipients($h));
+                        $first = $sensors[0] ?? null;
+                        $thresholds = $first === null ? [] : email_alert_sensor_thresholds($first, $code);
+                        $usesDefault = $code === 'weather' && $first !== null
+                            && email_alert_thresholds('rain_1h', (int) $first['location_id'], (int) $first['region_id']) === [];
+                        ?>
+                        <article class="panel notify-hazard">
+                            <header>
+                                <label class="notify-toggle"><input type="checkbox" name="hazards[<?= e($code) ?>][enabled]" value="1" <?= $h['enabled'] ? 'checked' : '' ?>>
+                                    <strong><?= e($hazard['label']) ?></strong></label>
+                                <span class="notify-count"><?= count($sensors) ?> sensor · <?= $recipientCount ?> penerima</span>
+                            </header>
+                            <p class="notify-thresholds"><?= e($hazard['what']) ?>: <?= e(email_alert_threshold_text($thresholds, $hazard['unit'])) ?>
+                                <?php if ($usesDefault): ?><br><small>Ambang bawaan kategori hujan per jam BMKG (belum ada ambang curah hujan yang disetujui). Ubah lewat menu Ambang &amp; persetujuan.</small><?php endif; ?>
+                                <?php if ($thresholds === [] && $code !== 'weather'): ?><br><small class="notify-warn">Belum ada ambang yang disetujui — sensor ini hanya dapat memberi tahu saat tidak mengirim data.</small><?php endif; ?>
+                            </p>
+                            <?php if ($sensors !== []): ?>
+                                <ul class="notify-sensors">
+                                    <?php foreach ($sensors as $sensor):
+                                        $st = $states[$sensor['id']] ?? null;
+                                        $lv = $st === null ? null : $levels[$st['level']] ?? null; ?>
+                                        <li><span><?= e((string) $sensor['location_name']) ?></span>
+                                            <?php if ($sensor['status'] !== 'active'): ?><em class="notify-chip muted"><?= $sensor['status'] === 'maintenance' ? 'Pemeliharaan' : 'Nonaktif' ?></em>
+                                            <?php elseif ($st !== null && (int) $st['is_offline'] === 1): ?><em class="notify-chip offline">Tidak mengirim</em>
+                                            <?php elseif ($lv !== null): ?><em class="notify-chip level-<?= e((string) $st['level']) ?>"><?= e($lv['label']) ?> · <?= e(email_alert_number($st['latest_value'] === null ? null : (float) $st['latest_value'])) ?> <?= e($hazard['unit']) ?></em>
+                                            <?php else: ?><em class="notify-chip muted">Belum diperiksa</em><?php endif; ?></li>
+                                    <?php endforeach; ?>
+                                </ul>
+                            <?php endif; ?>
+                            <div class="hazard-form notify-hazard-form">
+                                <label>Kirim email mulai tingkat<select name="hazards[<?= e($code) ?>][min_level]">
+                                    <?php foreach (['watch', 'alert', 'warning'] as $lv): ?>
+                                        <option value="<?= $lv ?>" <?= $h['min_level'] === $lv ? 'selected' : '' ?>><?= e($levels[$lv]['label']) ?><?= $lv === 'warning' ? '' : ' ke atas' ?></option>
+                                    <?php endforeach; ?>
+                                </select></label>
+                                <fieldset class="notify-groups"><legend>Kelompok penerima</legend>
+                                    <?php if ($groups === []): ?><small>Belum ada kelompok. Buat di menu Penerima notifikasi.</small><?php endif; ?>
+                                    <?php foreach ($groups as $g): ?>
+                                        <label><input type="checkbox" name="hazards[<?= e($code) ?>][groups][]" value="<?= (int) $g['id'] ?>" <?= in_array((int) $g['id'], $h['groups'], true) ? 'checked' : '' ?> <?= (int) $g['is_active'] === 1 ? '' : 'disabled' ?>>
+                                            <?= e((string) $g['name']) ?> <small>(<?= (int) $g['emails'] ?> email<?= (int) $g['is_active'] === 1 ? '' : ', nonaktif' ?>)</small></label>
+                                    <?php endforeach; ?>
+                                </fieldset>
+                                <label class="hazard-description">Email tambahan<textarea name="hazards[<?= e($code) ?>][emails]" rows="2" maxlength="3000" placeholder="nama@instansi.go.id, petugas@gmail.com"><?= e(implode(', ', $h['emails'])) ?></textarea></label>
+                            </div>
+                        </article>
+                    <?php endforeach; ?>
+                </div>
+            </section>
+
+            <section class="panel hazard-create-panel">
+                <div class="panel-heading"><h2>Kapan email dikirim</h2><p>Kenaikan tingkat (mis. Waspada → Siaga) selalu dikirim segera.</p></div>
+                <div class="notify-checks">
+                    <label><input type="checkbox" name="notify_down" value="1" <?= $config['notify_down'] ? 'checked' : '' ?>> Tingkat turun tetapi masih di atas batas (mis. Siaga → Waspada)</label>
+                    <label><input type="checkbox" name="notify_normal" value="1" <?= $config['notify_normal'] ? 'checked' : '' ?>> Kembali normal / di bawah batas notifikasi</label>
+                    <label><input type="checkbox" name="notify_offline" value="1" <?= $config['notify_offline'] ? 'checked' : '' ?>> Sensor tidak mengirim data</label>
+                    <label><input type="checkbox" name="notify_online" value="1" <?= $config['notify_online'] ? 'checked' : '' ?>> Sensor kembali mengirim data</label>
+                </div>
+                <div class="hazard-form notify-numbers">
+                    <label>Dianggap tidak mengirim setelah (menit)<input type="number" name="offline_minutes" min="10" max="1440" value="<?= (int) $config['offline_minutes'] ?>" required></label>
+                    <label>Konfirmasi perubahan tingkat (pembacaan berturut-turut)<input type="number" name="confirm_readings" min="1" max="6" value="<?= (int) $config['confirm_readings'] ?>" required></label>
+                    <label>Tunda kabar turun/normal (menit setelah peringatan)<input type="number" name="clear_delay_minutes" min="0" max="1440" value="<?= (int) $config['clear_delay_minutes'] ?>" required></label>
+                </div>
+                <p class="scope-hint">Konfirmasi 2 pembacaan (±10 menit) mencegah email karena lonjakan sesaat. Penundaan kabar turun mencegah email bolak-balik saat nilai naik-turun di sekitar ambang; penurunan juga memakai batas reset ambang (histeresis) bila diatur.</p>
+            </section>
+
+            <section class="panel hazard-create-panel">
+                <div class="panel-heading"><h2>Ringkasan harian</h2><p>Satu email berisi tingkat saat ini dan nilai tertinggi 24 jam setiap lokasi, ke semua penerima jenis EWS yang aktif.</p></div>
+                <div class="hazard-form notify-numbers">
+                    <label class="notify-inline"><input type="checkbox" name="digest_enabled" value="1" <?= $config['digest_enabled'] ? 'checked' : '' ?>> Kirim ringkasan harian</label>
+                    <label>Jam kirim (WIB)<input type="time" name="digest_time" value="<?= e($config['digest_time']) ?>" required></label>
+                </div>
+            </section>
+
+            <div class="notify-save"><button class="save-button" type="submit">Simpan pengaturan notifikasi</button></div>
+        </form>
+
+        <section class="panel hazard-create-panel">
+            <div class="panel-heading"><h2>Pratinjau &amp; kirim contoh</h2><p>Lihat tampilan email memakai data sensor sebenarnya, atau kirim contohnya (subjek diberi tanda [CONTOH]).</p></div>
+            <form class="hazard-form notify-test" method="post" action="<?= $action ?>">
+                <input type="hidden" name="csrf_token" value="<?= $csrf ?>"><input type="hidden" name="action" value="test">
+                <label>Jenis email<select name="kind">
+                    <?php foreach ($kinds as $k => $label): ?><option value="<?= e($k) ?>"><?= e($label) ?></option><?php endforeach; ?>
+                </select></label>
+                <label>Jenis EWS<select name="hazard">
+                    <?php foreach ($hazards as $code => $hazard): ?><option value="<?= e($code) ?>"><?= e($hazard['label']) ?></option><?php endforeach; ?>
+                </select></label>
+                <label>Kirim ke<input type="email" name="to" required value="<?= e((string) $user['email']) ?>"></label>
+                <div class="notify-test-actions">
+                    <button class="mail-secondary" type="submit" formaction="/?page=dashboard&amp;section=notifications&amp;preview=1" formtarget="_blank" formnovalidate>Pratinjau</button>
+                    <button class="save-button" type="submit" <?= $smtp['source'] === 'none' ? 'disabled' : '' ?>>Kirim contoh</button>
+                </div>
+            </form>
+        </section>
+
+        <section class="hazard-types-section">
+            <div class="section-heading"><div><p class="eyebrow">RIWAYAT</p><h2>Email terakhir <span><?= count($history) ?></span></h2></div></div>
+            <?php if ($history === []): ?><p class="scope-hint">Belum ada email notifikasi.</p><?php else: ?>
+                <div class="table-scroll"><table class="notify-history">
+                    <thead><tr><th>Waktu</th><th>Jenis</th><th>Subjek</th><th>Penerima</th><th>Status</th></tr></thead>
+                    <tbody>
+                    <?php foreach ($history as $row): [$label, $class] = $statusLabels[$row['status']] ?? [$row['status'], 'approval-draft']; ?>
+                        <tr>
+                            <td><?= e(email_alert_time((int) $row['created_at'])) ?></td>
+                            <td><?= e($kinds[$row['kind']] ?? $row['kind']) ?></td>
+                            <td><?= e((string) $row['subject']) ?></td>
+                            <td><?= e((string) $row['address']) ?></td>
+                            <td><span class="status-pill <?= e($class) ?>"><?= e($label) ?></span><?php if ($row['error'] !== ''): ?><small class="notify-error"><?= e((string) $row['error']) ?></small><?php endif; ?></td>
+                        </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table></div>
+            <?php endif; ?>
+        </section>
+    </div>
+    <?php
+}

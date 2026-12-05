@@ -61,6 +61,51 @@ function render_mail_settings_page(array $user, ?string $message, ?string $error
             </form>
         </section>
 
+        <details class="panel smtp-guide" <?= $settings['source'] === 'none' ? 'open' : '' ?>>
+            <summary>Cara mendapatkan password SMTP (SMTP_PASS)</summary>
+            <div class="smtp-guide-grid">
+                <article>
+                    <h3>Gmail / Google Workspace</h3>
+                    <p class="smtp-guide-server">smtp.gmail.com · STARTTLS · 587</p>
+                    <ol>
+                        <li>Masuk ke akun Google pengirim, buka <strong>myaccount.google.com → Keamanan</strong>.</li>
+                        <li>Aktifkan <strong>Verifikasi 2 Langkah</strong> (wajib; tanpa ini menu App Password tidak muncul).</li>
+                        <li>Buka <strong>myaccount.google.com/apppasswords</strong>, isi nama aplikasi mis. "EWS", klik <strong>Buat</strong>.</li>
+                        <li>Salin 16 huruf yang muncul (spasi boleh ikut) ke kolom <strong>Password</strong>. Username = alamat Gmail lengkap.</li>
+                    </ol>
+                    <p>Password biasa akun Google ditolak (galat 535). Google Workspace: admin harus mengizinkan Verifikasi 2 Langkah. Batas kirim Gmail ±500 email/hari.</p>
+                </article>
+                <article>
+                    <h3>Email hosting (Hostinger)</h3>
+                    <p class="smtp-guide-server">smtp.hostinger.com · SSL/TLS · 465</p>
+                    <ol>
+                        <li>Buka <strong>hPanel → Email → Akun email</strong>, buat akun mis. <code>ews@domain-anda.go.id</code>.</li>
+                        <li>Password = password akun email itu (atur ulang lewat <strong>Ubah kata sandi</strong> bila lupa).</li>
+                        <li>Username dan Email pengirim = alamat email lengkap tersebut.</li>
+                    </ol>
+                    <p>Pilihan terbaik untuk produksi: alamat pengirim memakai domain instansi sehingga lebih jarang masuk spam.</p>
+                </article>
+                <article>
+                    <h3>cPanel / hosting lain</h3>
+                    <p class="smtp-guide-server">mail.domain-anda · SSL 465 atau STARTTLS 587</p>
+                    <ol>
+                        <li>cPanel → <strong>Email Accounts</strong> → buat/ pilih akun → <strong>Connect Devices</strong>.</li>
+                        <li>Pakai "Outgoing Server" dan port yang tertera; password = password akun email.</li>
+                    </ol>
+                </article>
+                <article>
+                    <h3>Microsoft 365 / Outlook</h3>
+                    <p class="smtp-guide-server">smtp.office365.com · STARTTLS · 587</p>
+                    <ol>
+                        <li>Admin Microsoft 365 harus mengaktifkan <strong>Authenticated SMTP</strong> untuk kotak surat pengirim.</li>
+                        <li>Bila akun memakai MFA, buat <strong>App password</strong> di <strong>mysignins.microsoft.com → Security info</strong>.</li>
+                    </ol>
+                    <p>Outlook.com pribadi umumnya tidak lagi mengizinkan login SMTP dengan password; gunakan Gmail atau email hosting.</p>
+                </article>
+            </div>
+            <p class="scope-hint">Setelah mengisi, klik <strong>Simpan pengaturan</strong> lalu <strong>Kirim email uji</strong>. Password disimpan terenkripsi dan tidak bisa dilihat lagi — bila lupa, buat App Password baru.</p>
+        </details>
+
         <section class="panel hazard-create-panel">
             <div class="panel-heading"><h2>Uji kirim email</h2><p>Mengirim email percobaan memakai pengaturan yang sedang berlaku (<?= e($sourceLabel) ?>).</p></div>
             <form class="hazard-form mail-test-form" method="post" action="<?= $action ?>">

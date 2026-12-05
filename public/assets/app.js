@@ -4243,7 +4243,7 @@ if (locationMap) {
             normal: 'NORMAL',
             watch: 'WASPADA',
             alert: 'SIAGA',
-            warning: 'BAHAYA',
+            warning: 'AWAS',
             UNCONFIGURED: 'AMBANG BELUM DIATUR',
             INVALID: 'DATA SENSOR TIDAK VALID'
         };

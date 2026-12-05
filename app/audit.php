@@ -128,7 +128,7 @@ function audit_action_label(string $action): string
         'login' => 'berhasil masuk', 'login_failed' => 'gagal masuk', 'logout' => 'keluar', 'signup' => 'mendaftar',
         'password_reset' => 'password direset lewat email',
         'mail_updated' => 'email diubah', 'mail_imported' => 'email disalin dari .env', 'mail_cleared' => 'email dikembalikan ke .env',
-        'mail_tested' => 'uji kirim email',
+        'mail_tested' => 'uji kirim email', 'notify_updated' => 'notifikasi email diubah', 'notify_tested' => 'contoh notifikasi dikirim',
     ];
 
     return ($groups[$group] ?? ucfirst($group)) . ($name !== '' ? ' ' . ($verbs[$name] ?? str_replace('_', ' ', $name)) : '');

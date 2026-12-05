@@ -19,6 +19,7 @@ require dirname(__DIR__) . '/app/evaluator.php';
 require dirname(__DIR__) . '/app/integrations.php';
 require dirname(__DIR__) . '/app/ews_api.php';
 require dirname(__DIR__) . '/app/ews_sync.php';
+require dirname(__DIR__) . '/app/email_alerts.php';
 
 // Satu sinkronisasi pada satu waktu: putaran cron berikutnya dilewati bila yang sebelumnya belum selesai.
 $lockDir = dirname(__DIR__) . '/storage/cache';
@@ -39,5 +40,7 @@ foreach (array_slice($argv, 1) as $arg) {
 }
 
 $summary = ews_sync_readings($days);
+// Notifikasi email per sensor (menu Notifikasi email); tidak menggagalkan sinkronisasi bila error.
+$summary['email_alerts'] = email_alert_run_safely();
 echo json_encode(['at' => date(DATE_ATOM)] + $summary, JSON_UNESCAPED_UNICODE), PHP_EOL;
 exit($summary['errors'] === [] ? 0 : 1);

@@ -269,3 +269,29 @@ function record_settings_event(int $actorId, string $action, array $details, str
     db()->prepare('INSERT INTO access_audit_log (actor_id, action, details, reason, created_at) VALUES (?, ?, ?, ?, ?)')
         ->execute([$actorId, 'settings.' . $action, json_encode($details, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), $reason, time()]);
 }
+
+// Simpan satu pengaturan (bukan rahasia); $actorId null untuk proses sistem (cron).
+function settings_put(string $key, string $value, ?int $actorId): void
+{
+    db()->prepare(
+        'INSERT INTO app_settings (setting_key, setting_value, is_secret, updated_by, updated_at)
+         VALUES (:k, :v, 0, :by, :now)
+         ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value), updated_by = VALUES(updated_by), updated_at = VALUES(updated_at)'
+    )->execute(['k' => $key, 'v' => $value, 'by' => $actorId, 'now' => time()]);
+}
+
+function settings_value(string $key): ?string
+{
+    try {
+        $statement = db()->prepare('SELECT setting_value FROM app_settings WHERE setting_key = ?');
+        $statement->execute([$key]);
+        $value = $statement->fetchColumn();
+    } catch (PDOException $error) {
+        if (settings_table_missing($error)) {
+            return null;
+        }
+        throw $error;
+    }
+
+    return $value === false ? null : (string) $value;
+}
