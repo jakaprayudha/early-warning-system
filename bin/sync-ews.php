@@ -42,5 +42,6 @@ foreach (array_slice($argv, 1) as $arg) {
 $summary = ews_sync_readings($days);
 // Notifikasi email per sensor (menu Notifikasi email); tidak menggagalkan sinkronisasi bila error.
 $summary['email_alerts'] = email_alert_run_safely();
+$summary['whatsapp'] = wa_deliver_safely();
 echo json_encode(['at' => date(DATE_ATOM)] + $summary, JSON_UNESCAPED_UNICODE), PHP_EOL;
 exit($summary['errors'] === [] ? 0 : 1);

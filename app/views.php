@@ -257,8 +257,14 @@ function dashboard_sections(array $user): array
             'icon' => '✉',
             'permission' => 'manage_access',
         ],
+        'whatsapp' => [
+            'label' => 'Integrasi WhatsApp',
+            'group' => 'Administrasi',
+            'icon' => '💬',
+            'permission' => 'manage_access',
+        ],
         'notifications' => [
-            'label' => 'Notifikasi email',
+            'label' => 'Notifikasi peringatan',
             'group' => 'Administrasi',
             'icon' => '🔔',
             'permission' => 'manage_access',
@@ -430,7 +436,8 @@ function render_dashboard(array $user, string $section = 'overview'): void
         'reports' => ['Laporan & ekspor', 'OPERASIONAL SISTEM'],
         'health' => ['Kesehatan sistem', 'OPERASIONAL SISTEM'],
         'email' => ['Integrasi email', 'PENGATURAN SISTEM'],
-        'notifications' => ['Notifikasi email', 'PENGATURAN SISTEM'],
+        'whatsapp' => ['Integrasi WhatsApp', 'PENGATURAN SISTEM'],
+        'notifications' => ['Notifikasi peringatan', 'PENGATURAN SISTEM'],
         'audit' => ['Audit aktivitas', 'TATA KELOLA & AUDIT'],
     ];
     [$title, $eyebrow] = $metadata[$section];
@@ -470,6 +477,8 @@ function render_dashboard(array $user, string $section = 'overview'): void
         render_audit_page($user);
     } elseif ($section === 'email') {
         render_mail_settings_page($user, flash('message'), flash('error'));
+    } elseif ($section === 'whatsapp') {
+        render_whatsapp_page($user, flash('message'), flash('error'));
     } elseif ($section === 'notifications') {
         render_email_alerts_page($user, flash('message'), flash('error'));
     } elseif ($section === 'integrations') {

@@ -16,6 +16,10 @@ declare(strict_types=1);
 // penurunan memakai batas reset (histeresis), dan pemberitahuan turun/kembali normal ditunda
 // beberapa menit setelah peringatan terakhir. Kenaikan tingkat selalu dikirim segera.
 // Saat sensor pertama kali dipantau, tingkatnya dicatat tanpa mengirim email.
+// Kanal: email (SMTP, menu Integrasi email) dan/atau WhatsApp (Fonnte, menu Integrasi WhatsApp);
+// keduanya memakai keputusan yang sama, isi pesan WA berupa teks ringkas (whatsapp.php).
+
+require_once __DIR__ . '/whatsapp.php';
 
 const EMAIL_ALERT_MAX_ATTEMPTS = 3;
 
@@ -72,11 +76,13 @@ function email_alert_default_config(): array
 {
     $hazards = [];
     foreach (array_keys(email_alert_hazards()) as $code) {
-        $hazards[$code] = ['enabled' => true, 'min_level' => 'watch', 'groups' => [], 'emails' => []];
+        $hazards[$code] = ['enabled' => true, 'min_level' => 'watch', 'groups' => [], 'emails' => [], 'phones' => []];
     }
 
     return [
         'enabled' => false,
+        'email_enabled' => true,
+        'wa_enabled' => false,
         'hazards' => $hazards,
         'notify_down' => true,
         'notify_normal' => true,
@@ -110,6 +116,7 @@ function email_alert_config(): array
             'min_level' => isset(email_alert_levels()[$h['min_level'] ?? '']) && ($h['min_level'] ?? '') !== 'normal' ? $h['min_level'] : 'watch',
             'groups' => array_values(array_map('intval', (array) ($h['groups'] ?? []))),
             'emails' => array_values(array_filter((array) ($h['emails'] ?? []), 'is_string')),
+            'phones' => array_values(array_map('strval', array_filter((array) ($h['phones'] ?? []), 'is_scalar'))),
         ];
     }
 
@@ -140,6 +147,9 @@ function email_alert_config_from_post(array $post): array
     $config = email_alert_default_config();
     $groupIds = array_map('intval', array_column(email_alert_recipient_groups(), 'id'));
     $config['enabled'] = ($post['enabled'] ?? '') === '1';
+    $config['email_enabled'] = ($post['email_enabled'] ?? '') === '1';
+    $config['wa_enabled'] = ($post['wa_enabled'] ?? '') === '1';
+    $country = wa_settings()['country_code'];
     foreach (array_keys($config['hazards']) as $code) {
         $h = is_array($post['hazards'][$code] ?? null) ? $post['hazards'][$code] : [];
         $min = (string) ($h['min_level'] ?? 'watch');
@@ -152,6 +162,7 @@ function email_alert_config_from_post(array $post): array
             'min_level' => $min,
             'groups' => $groups,
             'emails' => email_alert_parse_emails((string) ($h['emails'] ?? '')),
+            'phones' => wa_parse_targets((string) ($h['phones'] ?? ''), $country),
         ];
     }
     foreach (['notify_down', 'notify_normal', 'notify_offline', 'notify_online', 'digest_enabled'] as $flag) {
@@ -206,7 +217,8 @@ function email_alert_recipient_groups(): array
 {
     return db()->query(
         "SELECT g.id, g.name, g.hazard_code, g.is_active,
-                (SELECT COUNT(*) FROM recipient_members m WHERE m.group_id = g.id AND m.is_active = 1 AND m.email LIKE '%@%') AS emails
+                (SELECT COUNT(*) FROM recipient_members m WHERE m.group_id = g.id AND m.is_active = 1 AND m.email LIKE '%@%') AS emails,
+                (SELECT COUNT(*) FROM recipient_members m WHERE m.group_id = g.id AND m.is_active = 1 AND m.phone <> '') AS phones
          FROM recipient_groups g ORDER BY g.name"
     )->fetchAll();
 }
@@ -512,7 +524,8 @@ function email_alert_run(?int $now = null): array
 {
     $now ??= time();
     $config = email_alert_config();
-    $summary = ['enabled' => $config['enabled'], 'sensors' => 0, 'changes' => 0, 'queued' => 0, 'sent' => 0, 'failed' => 0];
+    $summary = ['enabled' => $config['enabled'], 'sensors' => 0, 'changes' => 0, 'queued' => 0, 'sent' => 0, 'failed' => 0,
+        'wa_queued' => 0, 'wa_sent' => 0, 'wa_failed' => 0];
     if (!$config['enabled']) {
         return $summary;
     }
@@ -525,6 +538,7 @@ function email_alert_run(?int $now = null): array
              latest_value = VALUES(latest_value), last_reading_at = VALUES(last_reading_at), updated_at = VALUES(updated_at)'
     );
     $since = $now - (int) $config['offline_minutes'] * 60;
+    $useWa = $config['wa_enabled'] && wa_configured();
     foreach (email_alert_sensors() as $sensor) {
         $hazard = email_alert_hazard_of((string) $sensor['param_code']);
         $hazardConfig = $config['hazards'][$hazard] ?? null;
@@ -548,6 +562,7 @@ function email_alert_run(?int $now = null): array
             continue;
         }
         $recipients = email_alert_recipients($hazardConfig);
+        $waRecipients = $useWa ? wa_alert_recipients($hazardConfig) : [];
         foreach ($result['events'] as $event) {
             $summary['changes']++;
             $message = email_alert_message($event['kind'], [
@@ -555,15 +570,28 @@ function email_alert_run(?int $now = null): array
                 'value' => $s['latest_value'], 'at' => $s['last_reading_at'], 'thresholds' => $thresholds,
                 'min_level' => $hazardConfig['min_level'], 'offline_minutes' => (int) $config['offline_minutes'],
             ]);
-            $summary['queued'] += email_alert_queue(
-                $event['kind'] . ':' . $sensor['id'] . ':' . $now, $event['kind'], $hazard, (int) $sensor['id'], $event['level'], $recipients, $message, $now
-            );
+            $batch = $event['kind'] . ':' . $sensor['id'] . ':' . $now;
+            if ($config['email_enabled']) {
+                $summary['queued'] += email_alert_queue($batch, $event['kind'], $hazard, (int) $sensor['id'], $event['level'], $recipients, $message, $now);
+            }
+            if ($useWa) {
+                $summary['wa_queued'] += wa_queue($batch, $event['kind'], $hazard, (int) $sensor['id'], $event['level'], $waRecipients, $message['wa'], $now);
+            }
         }
     }
-    $summary['queued'] += email_alert_digest_if_due($config, $now);
-    $delivered = email_alert_deliver();
-    $summary['sent'] = $delivered['sent'];
-    $summary['failed'] = $delivered['failed'];
+    [$digestMail, $digestWa] = email_alert_digest_if_due($config, $now, $useWa);
+    $summary['queued'] += $digestMail;
+    $summary['wa_queued'] += $digestWa;
+    if ($config['email_enabled']) {
+        $delivered = email_alert_deliver();
+        $summary['sent'] = $delivered['sent'];
+        $summary['failed'] = $delivered['failed'];
+    }
+    if ($useWa) {
+        $delivered = wa_deliver();
+        $summary['wa_sent'] = $delivered['sent'];
+        $summary['wa_failed'] = $delivered['failed'];
+    }
     settings_put('notify.last_run', json_encode(['at' => $now] + $summary), null);
 
     return $summary;
@@ -590,28 +618,38 @@ function email_alert_run_safely(): array
 
 // ---------------------------------------------------------------- ringkasan harian
 
-function email_alert_digest_if_due(array $config, int $now): int
+// Mengembalikan [jumlah email diantre, jumlah WA diantre].
+function email_alert_digest_if_due(array $config, int $now, bool $useWa = false): array
 {
     if (!$config['digest_enabled']) {
-        return 0;
+        return [0, 0];
     }
     $local = (new DateTimeImmutable('@' . $now))->setTimezone(new DateTimeZone('Asia/Jakarta'));
     if ($local->format('H:i') < $config['digest_time'] || settings_value('notify.digest_last') === $local->format('Y-m-d')) {
-        return 0;
+        return [0, 0];
     }
     settings_put('notify.digest_last', $local->format('Y-m-d'), null);
     $recipients = [];
+    $waRecipients = [];
     foreach ($config['hazards'] as $hazardConfig) {
         if ($hazardConfig['enabled']) {
             $recipients = array_merge($recipients, email_alert_recipients($hazardConfig));
+            if ($useWa) {
+                $waRecipients += wa_alert_recipients($hazardConfig);
+            }
         }
     }
-    $recipients = array_values(array_unique($recipients));
-    if ($recipients === []) {
-        return 0;
+    $recipients = $config['email_enabled'] ? array_values(array_unique($recipients)) : [];
+    if ($recipients === [] && $waRecipients === []) {
+        return [0, 0];
     }
+    $message = email_alert_digest_message($config, $now);
+    $batch = 'digest:' . $local->format('Y-m-d');
 
-    return email_alert_queue('digest:' . $local->format('Y-m-d'), 'digest', null, null, null, $recipients, email_alert_digest_message($config, $now), $now);
+    return [
+        $recipients === [] ? 0 : email_alert_queue($batch, 'digest', null, null, null, $recipients, $message, $now),
+        $waRecipients === [] ? 0 : wa_queue($batch, 'digest', null, null, null, $waRecipients, $message['wa'], $now),
+    ];
 }
 
 // Data ringkasan: per jenis EWS, tiap sensor dengan tingkat saat ini dan nilai tertinggi 24 jam.
@@ -735,6 +773,12 @@ function email_alert_time(?int $ts): string
     return $local->format('j') . ' ' . $months[(int) $local->format('n') - 1] . ' ' . $local->format('Y, H:i') . ' WIB';
 }
 
+// Penanda warna untuk pesan WhatsApp.
+function email_alert_level_emoji(string $tone): string
+{
+    return ['normal' => '🟢', 'watch' => '🟡', 'alert' => '🟠', 'warning' => '🔴', 'offline' => '⚫', 'online' => '🔌'][$tone] ?? 'ℹ️';
+}
+
 function email_alert_op(string $op): string
 {
     return ['>=' => '≥', '<=' => '≤'][$op] ?? $op;
@@ -834,10 +878,24 @@ function email_alert_message(string $kind, array $c): array
     $text[] = $reason;
     $text[] = 'Pesan otomatis Early Warning System — jangan dibalas.';
 
+    $wa = [email_alert_level_emoji($tone) . ' *' . $title . '*', '*' . $hazard['label'] . ' — ' . $place . '*', '', $lead, ''];
+    foreach ($details as $label => $value) {
+        if (!in_array($label, ['Lokasi', 'Jenis EWS'], true) && $value !== '—') {
+            $wa[] = '• ' . $label . ': ' . $value;
+        }
+    }
+    if ($link !== null) {
+        $wa[] = '';
+        $wa[] = 'Monitoring: ' . $link;
+    }
+    $wa[] = '';
+    $wa[] = '_Pesan otomatis Early Warning System_';
+
     return [
         'subject' => $subject,
         'text' => implode("\n", $text) . "\n",
         'html' => email_alert_html($tone, $title, $lead, $details, $link, $link === null ? null : 'Buka monitoring ' . $place, $reason),
+        'wa' => implode("\n", $wa),
     ];
 }
 
@@ -847,6 +905,7 @@ function email_alert_digest_message(array $config, int $now): array
     $data = email_alert_digest_data($config, $now);
     $date = email_alert_time($now);
     $text = ['Ringkasan harian EWS — ' . $date, ''];
+    $wa = [];
     $sections = '';
     $alerts = 0;
     $offline = 0;
@@ -855,6 +914,8 @@ function email_alert_digest_message(array $config, int $now): array
             continue;
         }
         $text[] = strtoupper($hazard['label']);
+        $wa[] = '';
+        $wa[] = '*' . $hazard['label'] . '*';
         $rows = '';
         foreach ($data[$code] as $row) {
             $level = $row['level'] === null ? null : $levels[$row['level']];
@@ -868,6 +929,10 @@ function email_alert_digest_message(array $config, int $now): array
                 $row['sensor']['location_name'], $amount($row['value']), $level['label'] ?? '—',
                 $amount($row['max']), $maxLevel['label'] ?? '—', $status
             );
+            $wa[] = ($row['status'] === 'online' ? email_alert_level_emoji($row['level'] ?? 'normal') : ($row['status'] === 'maintenance' ? '🛠' : '⚫'))
+                . ' ' . $row['sensor']['location_name'] . ': ' . $amount($row['value'])
+                . ' · maks ' . $amount($row['max']) . ($maxLevel !== null && $row['max_level'] !== 'normal' ? ' (' . $maxLevel['label'] . ')' : '')
+                . ($row['status'] === 'online' ? '' : ' · ' . $status);
             $badge = static fn(?array $l): string => $l === null ? '<span style="color:#8a979d">—</span>'
                 : '<span style="display:inline-block;padding:2px 8px;border-radius:999px;background:' . $l['soft'] . ';color:' . $l['color'] . ';font-weight:700;font-size:12px">' . email_alert_e($l['label']) . '</span>';
             $rows .= '<tr>'
@@ -891,7 +956,10 @@ function email_alert_digest_message(array $config, int $now): array
     $base = email_alert_base_url();
     $html = email_alert_html($alerts > 0 ? 'watch' : 'normal', 'Ringkasan harian EWS', $lead, [], $base === null ? null : $base . '/?page=dashboard', 'Buka dashboard', 'Ringkasan dikirim setiap hari pukul ' . $config['digest_time'] . ' WIB kepada penerima notifikasi EWS.', $sections);
 
-    return ['subject' => '[EWS] Ringkasan harian — ' . $date, 'text' => implode("\n", $text) . "\nPesan otomatis Early Warning System.\n", 'html' => $html];
+    $waText = '📋 *Ringkasan harian EWS*' . "\n" . $date . "\n\n" . $lead . "\n" . implode("\n", $wa)
+        . ($base === null ? '' : "\n\nDashboard: " . $base . '/?page=dashboard') . "\n\n_Pesan otomatis Early Warning System_";
+
+    return ['subject' => '[EWS] Ringkasan harian — ' . $date, 'text' => implode("\n", $text) . "\nPesan otomatis Early Warning System.\n", 'html' => $html, 'wa' => $waText];
 }
 
 // Kerangka HTML email (gaya inline agar tampil rapi di Gmail/Outlook).

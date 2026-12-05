@@ -280,6 +280,16 @@ function settings_put(string $key, string $value, ?int $actorId): void
     )->execute(['k' => $key, 'v' => $value, 'by' => $actorId, 'now' => time()]);
 }
 
+// Simpan satu nilai rahasia (terenkripsi); string kosong menyimpan kosong.
+function settings_put_secret(string $key, string $plain, ?int $actorId): void
+{
+    db()->prepare(
+        'INSERT INTO app_settings (setting_key, setting_value, is_secret, updated_by, updated_at)
+         VALUES (:k, :v, 1, :by, :now)
+         ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value), is_secret = 1, updated_by = VALUES(updated_by), updated_at = VALUES(updated_at)'
+    )->execute(['k' => $key, 'v' => $plain === '' ? '' : settings_encrypt($plain), 'by' => $actorId, 'now' => time()]);
+}
+
 function settings_value(string $key): ?string
 {
     try {
