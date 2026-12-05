@@ -434,8 +434,8 @@ function render_tornado_monitor_page(array $station): void
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <title>Monitoring <?= e($station['name']) ?> · EWS</title>
-        <link rel="stylesheet" href="/assets/styles.css">
-        <script src="/assets/app.js" defer></script>
+        <link rel="stylesheet" href="<?= e(asset_url('styles.css')) ?>">
+        <script src="<?= e(asset_url('app.js')) ?>" defer></script>
     </head>
 
     <body class="monitor-body">

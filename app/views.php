@@ -93,8 +93,9 @@ function render_page(
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <meta name="theme-color" content="#0c1b2a">
         <title><?= e($title) ?> · EWS</title>
-        <link rel="stylesheet" href="/assets/styles.css">
-        <script src="/assets/app.js" defer></script>
+        <link rel="stylesheet" href="<?= e(asset_url('styles.css')) ?>">
+        <link rel="stylesheet" href="<?= e(asset_url('transitions.css')) ?>">
+        <script src="<?= e(asset_url('app.js')) ?>" defer></script>
     </head>
     <body>
     <main class="auth-layout">
@@ -116,6 +117,7 @@ function render_page(
             <div class="contour contour-two"></div>
         </section>
         <section class="form-panel">
+            <a class="back-to-portal" href="/?page=home"><span aria-hidden="true">←</span> Kembali ke portal</a>
             <div class="mobile-brand"><span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span> EWS</div>
             <div class="form-wrap">
                 <div class="form-heading">
@@ -288,9 +290,10 @@ function render_app_shell_start(
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <meta name="theme-color" content="#0c1b2a">
         <title><?= e($pageTitle) ?> · EWS</title>
-        <link rel="stylesheet" href="/assets/styles.css">
-        <script src="/assets/qrcode.js" defer></script>
-        <script src="/assets/app.js" defer></script>
+        <link rel="stylesheet" href="<?= e(asset_url('styles.css')) ?>">
+        <link rel="stylesheet" href="<?= e(asset_url('transitions.css')) ?>">
+        <script src="<?= e(asset_url('qrcode.js')) ?>" defer></script>
+        <script src="<?= e(asset_url('app.js')) ?>" defer></script>
     </head>
     <body class="app-body">
     <div class="app-shell">
@@ -343,6 +346,7 @@ function render_app_shell_start(
                     </form>
                 </div>
             </div>
+            <script src="<?= e(asset_url('sidebar-nav.js')) ?>"></script>
         </aside>
         <div class="app-main">
             <header class="app-topbar">
@@ -1130,7 +1134,7 @@ function render_access_denied(): void
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <title>Akses tidak tersedia · EWS</title>
-        <link rel="stylesheet" href="/assets/styles.css">
+        <link rel="stylesheet" href="<?= e(asset_url('styles.css')) ?>">
     </head>
     <body class="dashboard-body">
     <main class="access-denied">

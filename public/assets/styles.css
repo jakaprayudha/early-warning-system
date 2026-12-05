@@ -27,7 +27,13 @@ a:hover { color: #096b5d; }
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    min-height: 100vh;
+    /* Selalu setinggi layar dan menempel saat formulir digulir, agar judul & footer panel
+       tidak bergeser ketika formulir (daftar, pesan kesalahan) lebih tinggi dari layar. */
+    position: sticky;
+    top: 0;
+    align-self: start;
+    height: 100vh;
+    height: 100dvh;
     overflow: hidden;
     padding: 42px clamp(38px, 6vw, 92px) 36px;
     color: #fff;
@@ -74,6 +80,15 @@ form button span { font-size: 17px; }
 .form-footer { position: absolute; right: 24px; bottom: 27px; left: 24px; color: #a1aaac; text-align: center; font-size: 10px; }
 .form-footer span { padding: 0 7px; color: #52b79d; }
 .mobile-brand { display: none; }
+.back-to-portal { position: absolute; top: 34px; left: clamp(38px, 8vw, 128px); display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px 8px 11px; border: 1px solid #e1e8e5; border-radius: 999px; background: #fff; color: #4d5f69; font-size: 12px; font-weight: 600; transition: border-color .15s, color .15s, box-shadow .15s; }
+.back-to-portal:hover { border-color: #b9dfd3; color: var(--teal-dark); box-shadow: 0 4px 14px rgba(12, 27, 42, .06); }
+.back-to-portal:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+.back-to-portal span { transition: transform .15s; }
+.back-to-portal:hover span { transform: translateX(-2px); }
+@media (max-height: 600px) {
+    .brand-panel { position: relative; height: auto; min-height: 100vh; align-self: stretch; }
+}
+
 .dashboard-body { min-height: 100vh; background: #f5f8f6; }
 .dashboard-header { display: flex; align-items: center; justify-content: space-between; padding: 22px max(28px, calc((100vw - 1080px) / 2)); background: var(--navy); }
 .dashboard-header form { margin: 0; }
@@ -433,11 +448,13 @@ form button span { font-size: 17px; }
     .brand-panel { padding: 34px 34px 29px; }
     .brand-copy h1 { font-size: 39px; }
     .form-panel { padding: 60px 48px 70px; }
+    .back-to-portal { left: 48px; }
 }
 @media (max-width: 650px) {
     .auth-layout { display: block; min-height: 100vh; background: var(--paper); }
     .brand-panel { display: none; }
     .form-panel { min-height: 100vh; padding: 28px 25px 70px; }
+    .back-to-portal { position: static; align-self: flex-start; margin: 0 0 30px; }
     .mobile-brand { display: flex; align-items: center; gap: 10px; width: fit-content; margin: 0 auto 52px; color: var(--navy); font: 800 14px "Avenir Next", Avenir, "Segoe UI", sans-serif; letter-spacing: .1em; }
     .form-wrap { max-width: 410px; }
     .form-footer { bottom: 21px; }

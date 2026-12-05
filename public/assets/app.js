@@ -1,18 +1,4 @@
-document.querySelectorAll('form').forEach((form) => {
-    const password = form.querySelector('input[name="password"]');
-    const confirmation = form.querySelector('input[name="password_confirmation"]');
-    if (!password || !confirmation) return;
-
-    const validatePasswords = () => {
-        confirmation.setCustomValidity(
-            confirmation.value && confirmation.value !== password.value
-                ? 'Password tidak sama.'
-                : ''
-        );
-    };
-    password.addEventListener('input', validatePasswords);
-    confirmation.addEventListener('input', validatePasswords);
-});
+// ===== Bagian global: dijalankan sekali per muat halaman penuh =====
 
 const sidebarToggle = document.querySelector('[data-sidebar-toggle]');
 const sidebarBackdrop = document.querySelector('[data-sidebar-backdrop]');
@@ -30,6 +16,54 @@ if (sidebarToggle && sidebarBackdrop) {
         if (event.key === 'Escape') setSidebarOpen(false);
     });
 }
+
+document.addEventListener('submit', (event) => {
+    const message = event.target.getAttribute && event.target.getAttribute('data-confirm');
+    if (message && !window.confirm(message)) {
+        event.preventDefault();
+    }
+});
+
+// ===== Bagian per halaman =====
+// Semua kode yang bergantung pada isi halaman ada di initPage(), agar bisa dijalankan ulang
+// setelah navigasi konten (lihat "Navigasi konten" di bawah). Timer dan listener pada
+// window/document harus lewat pageInterval()/pageListen() supaya dimatikan saat isi berganti.
+const pageScope = { intervals: new Set(), listeners: [] };
+
+function pageInterval(handler, ms) {
+    const id = setInterval(handler, ms);
+    pageScope.intervals.add(id);
+    return id;
+}
+
+function pageListen(target, type, handler, options) {
+    target.addEventListener(type, handler, options);
+    pageScope.listeners.push([target, type, handler, options]);
+}
+
+function disposePage() {
+    pageScope.intervals.forEach((id) => clearInterval(id));
+    pageScope.intervals.clear();
+    pageScope.listeners.forEach(([target, type, handler, options]) => target.removeEventListener(type, handler, options));
+    pageScope.listeners = [];
+}
+
+function initPage() {
+document.querySelectorAll('form').forEach((form) => {
+    const password = form.querySelector('input[name="password"]');
+    const confirmation = form.querySelector('input[name="password_confirmation"]');
+    if (!password || !confirmation) return;
+
+    const validatePasswords = () => {
+        confirmation.setCustomValidity(
+            confirmation.value && confirmation.value !== password.value
+                ? 'Password tidak sama.'
+                : ''
+        );
+    };
+    password.addEventListener('input', validatePasswords);
+    confirmation.addEventListener('input', validatePasswords);
+});
 
 const locationMap = document.querySelector('[data-location-map]');
 if (locationMap) {
@@ -234,7 +268,7 @@ if (locationMap) {
             // jaringan terputus; coba lagi pada siklus berikutnya
         }
     };
-    setInterval(refreshPopup, 15000);
+    pageInterval(refreshPopup, 15000);
 
     const render = () => {
         const { w, h } = size();
@@ -382,7 +416,7 @@ if (locationMap) {
             select(point.id);
         });
     });
-    window.addEventListener('resize', render);
+    pageListen(window, 'resize', render);
     fit();
 }
 
@@ -611,7 +645,7 @@ if (locationMap) {
     refresh();
 
     // Refresh dashboard setiap 5 menit.
-    setInterval(refresh, 300000);
+    pageInterval(refresh, 300000);
 })();
 
 
@@ -783,7 +817,7 @@ if (locationMap) {
         }
     }
     refresh();
-    setInterval(refresh, 300000);
+    pageInterval(refresh, 300000);
 })();
 
 
@@ -845,7 +879,7 @@ if (locationMap) {
             source.lastChild.textContent = 'Gagal memuat data';
         }
     };
-    setInterval(refresh, 15000);
+    pageInterval(refresh, 15000);
 })();
 
 // Tornado
@@ -1122,7 +1156,7 @@ if (locationMap) {
     refresh();
 
     // REFRESH SETIAP 5 MENIT
-    setInterval(refresh, 300000);
+    pageInterval(refresh, 300000);
 })();
 
 // cuaca
@@ -1950,13 +1984,13 @@ if (locationMap) {
     };
 
     updateClock();
-    setInterval(updateClock, 1000);
+    pageInterval(updateClock, 1000);
 
-    window.addEventListener('resize', () => {
+    pageListen(window, 'resize', () => {
         drawAll();
     });
 
-    document.addEventListener('visibilitychange', () => {
+    pageListen(document, 'visibilitychange', () => {
         if (document.hidden) {
             stopAnimation();
         } else {
@@ -1968,7 +2002,7 @@ if (locationMap) {
     refresh();
 
     // REFRESH API TETAP SETIAP 5 MENIT.
-    setInterval(refresh, 300000);
+    pageInterval(refresh, 300000);
 })();
 
 
@@ -2739,11 +2773,11 @@ if (locationMap) {
         }
     };
     updateClock();
-    setInterval(updateClock, 1000);
-    window.addEventListener('resize', () => {
+    pageInterval(updateClock, 1000);
+    pageListen(window, 'resize', () => {
         drawAll();
     });
-    document.addEventListener('visibilitychange', () => {
+    pageListen(document, 'visibilitychange', () => {
         if (document.hidden) {
             stopAnimation();
         } else {
@@ -2753,7 +2787,7 @@ if (locationMap) {
     });
     refresh();
     startAnimation();
-    setInterval(refresh, 300000);
+    pageInterval(refresh, 300000);
 })();
 
 
@@ -3652,13 +3686,13 @@ if (locationMap) {
     };
 
     updateClock();
-    setInterval(updateClock, 1000);
+    pageInterval(updateClock, 1000);
 
-    window.addEventListener('resize', () => {
+    pageListen(window, 'resize', () => {
         drawAll();
     });
 
-    document.addEventListener('visibilitychange', () => {
+    pageListen(document, 'visibilitychange', () => {
         if (document.hidden) {
             stopAnimation();
         } else {
@@ -3670,17 +3704,10 @@ if (locationMap) {
     refresh();
 
     // REFRESH DATA TETAP SETIAP 5 MENIT
-    setInterval(refresh, 300000);
+    pageInterval(refresh, 300000);
 })();
 
 
-
-document.addEventListener('submit', (event) => {
-    const message = event.target.getAttribute && event.target.getAttribute('data-confirm');
-    if (message && !window.confirm(message)) {
-        event.preventDefault();
-    }
-});
 
 (function () {
     const blocks = document.querySelectorAll('[data-qr-path]');
@@ -3743,7 +3770,7 @@ document.addEventListener('submit', (event) => {
         if (points.length === 1) { ctx.fillStyle = '#1f7a4d'; ctx.fillRect(px(points[0][0]) - 2, py(points[0][1]) - 2, 4, 4); }
     };
     canvases.forEach(draw);
-    window.addEventListener('resize', () => canvases.forEach(draw));
+    pageListen(window, 'resize', () => canvases.forEach(draw));
 })();
 
 
@@ -4312,9 +4339,9 @@ document.addEventListener('submit', (event) => {
             }).format(new Date());
         };
         updateClock();
-        setInterval(updateClock, 1000);
+        pageInterval(updateClock, 1000);
     }
-    window.addEventListener('resize', () => {
+    pageListen(window, 'resize', () => {
         page.querySelectorAll('canvas[data-chart]').forEach(draw);
     });
 
@@ -4343,7 +4370,7 @@ document.addEventListener('submit', (event) => {
         });
     });
 
-    document.addEventListener('visibilitychange', () => {
+    pageListen(document, 'visibilitychange', () => {
         if (document.hidden) {
             if (animationFrameId) {
                 cancelAnimationFrame(animationFrameId);
@@ -4359,6 +4386,175 @@ document.addEventListener('submit', (event) => {
     refresh();
     if (animationFrameId) { cancelAnimationFrame(animationFrameId); }
     animateCharts();
-    setInterval(refresh, 300000);
+    pageInterval(refresh, 300000);
 })();
 
+
+}
+
+initPage();
+
+// ===== Navigasi konten =====
+// Di halaman aplikasi bersidebar, pindah menu hanya mengganti isi (.app-content), judul di
+// topbar, dan menu aktif; sidebar dan topbar tetap. Halaman diambil lewat fetch dan URL
+// diperbarui (tombol Back/Forward tetap jalan). Selain halaman di APP_PAGES, link biasa
+// dibuka seperti biasa, juga bila sesi habis (dialihkan ke login) atau terjadi kesalahan.
+(() => {
+    if (!document.querySelector('.app-shell .app-content')) return;
+
+    const APP_PAGES = new Set(['dashboard', 'alerts', 'history', 'admin']);
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let controller = null;
+    let lastPath = location.pathname + location.search;
+
+    const appUrl = (href) => {
+        let url;
+        try {
+            url = new URL(href, location.href);
+        } catch {
+            return null;
+        }
+        return url.origin === location.origin && url.pathname === '/' && APP_PAGES.has(url.searchParams.get('page') || '')
+            ? url
+            : null;
+    };
+
+    const progress = document.createElement('div');
+    progress.className = 'page-progress';
+    progress.setAttribute('aria-hidden', 'true');
+    document.querySelector('.app-main')?.prepend(progress);
+    let progressTimer = null;
+    const setLoading = (loading) => {
+        clearTimeout(progressTimer);
+        if (loading) {
+            progressTimer = setTimeout(() => progress.classList.add('is-active'), 120);
+        } else {
+            progress.classList.remove('is-active');
+        }
+        document.querySelector('.app-content')?.setAttribute('aria-busy', String(loading));
+    };
+
+    const closeMobileSidebar = () => {
+        document.body.classList.remove('sidebar-open');
+        document.querySelector('[data-sidebar-toggle]')?.setAttribute('aria-expanded', 'false');
+    };
+
+    const swap = (doc, push, finalUrl) => {
+        const current = document.querySelector('.app-content');
+        const next = doc.querySelector('.app-content');
+        disposePage();
+        current.replaceWith(next);
+        document.title = doc.title;
+
+        const breadcrumb = document.querySelector('.app-topbar .breadcrumb');
+        const nextBreadcrumb = doc.querySelector('.app-topbar .breadcrumb');
+        if (breadcrumb && nextBreadcrumb) breadcrumb.innerHTML = nextBreadcrumb.innerHTML;
+
+        document.querySelectorAll('.app-nav .nav-link').forEach((link) => {
+            const twin = doc.querySelector(`.app-nav .nav-link[href="${CSS.escape(link.getAttribute('href'))}"]`);
+            if (!twin) return;
+            link.className = twin.className;
+            link.innerHTML = twin.innerHTML;
+            if (twin.hasAttribute('aria-current')) {
+                link.setAttribute('aria-current', twin.getAttribute('aria-current'));
+            } else {
+                link.removeAttribute('aria-current');
+            }
+        });
+
+        if (push) window.scrollTo(0, 0);
+        initPage();
+        const heading = next.querySelector('h1');
+        if (heading) {
+            heading.setAttribute('tabindex', '-1');
+            heading.focus({ preventScroll: true });
+        }
+        if (finalUrl.hash) document.getElementById(finalUrl.hash.slice(1))?.scrollIntoView();
+    };
+
+    const navigate = async (href, { push = true } = {}) => {
+        const url = appUrl(href);
+        if (!url) {
+            location.href = href;
+            return;
+        }
+        controller?.abort();
+        controller = new AbortController();
+        const { signal } = controller;
+        setLoading(true);
+        closeMobileSidebar();
+        try {
+            const response = await fetch(url.href, {
+                signal,
+                credentials: 'same-origin',
+                headers: { Accept: 'text/html', 'X-Requested-With': 'ews-nav' },
+            });
+            const finalUrl = new URL(response.url);
+            finalUrl.hash = url.hash;
+            const type = response.headers.get('Content-Type') || '';
+            if (!response.ok || !type.includes('text/html') || !appUrl(finalUrl.href)) {
+                location.href = finalUrl.href;
+                return;
+            }
+            const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
+            if (signal.aborted) return;
+            if (!doc.querySelector('.app-shell .app-content')) {
+                location.href = finalUrl.href;
+                return;
+            }
+            if (push) history.pushState({ ewsNav: true }, '', finalUrl.href);
+            lastPath = location.pathname + location.search;
+            const run = () => swap(doc, push, finalUrl);
+            if (document.startViewTransition && !reduceMotion.matches && !document.hidden) {
+                await document.startViewTransition(run).updateCallbackDone;
+            } else {
+                run();
+            }
+        } catch (error) {
+            if (error.name !== 'AbortError') location.href = url.href;
+        } finally {
+            if (!signal.aborted) setLoading(false);
+        }
+    };
+
+    history.replaceState({ ewsNav: true }, '', location.href);
+
+    document.addEventListener('click', (event) => {
+        if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        const link = event.target.closest('a[href]');
+        if (!link || link.hasAttribute('download') || link.dataset.fullReload !== undefined) return;
+        if (link.target && link.target !== '_self') return;
+        const href = link.getAttribute('href');
+        if (href.startsWith('#')) return;
+        const url = appUrl(link.href);
+        if (!url) return;
+        if (url.href.split('#')[0] === location.href.split('#')[0] && url.hash) return;
+        event.preventDefault();
+        navigate(url.href);
+    });
+
+    // Formulir GET (filter, pencarian) di halaman aplikasi juga cukup mengganti isi.
+    // Formulir POST tetap dikirim seperti biasa.
+    document.addEventListener('submit', (event) => {
+        const form = event.target;
+        if (event.defaultPrevented || !(form instanceof HTMLFormElement)) return;
+        if ((form.getAttribute('method') || 'get').toLowerCase() !== 'get') return;
+        if (form.target && form.target !== '_self') return;
+        const url = appUrl(form.action || location.href);
+        if (!url) return;
+        event.preventDefault();
+        url.search = new URLSearchParams(new FormData(form, event.submitter)).toString();
+        navigate(url.href);
+    });
+
+    window.addEventListener('popstate', () => {
+        const path = location.pathname + location.search;
+        if (path === lastPath) return; // hanya #anchor yang berubah
+        lastPath = path;
+        if (appUrl(location.href)) {
+            navigate(location.href, { push: false });
+        } else {
+            location.reload();
+        }
+    });
+})();

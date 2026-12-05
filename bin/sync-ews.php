@@ -20,6 +20,17 @@ require dirname(__DIR__) . '/app/integrations.php';
 require dirname(__DIR__) . '/app/ews_api.php';
 require dirname(__DIR__) . '/app/ews_sync.php';
 
+// Satu sinkronisasi pada satu waktu: putaran cron berikutnya dilewati bila yang sebelumnya belum selesai.
+$lockDir = dirname(__DIR__) . '/storage/cache';
+if (!is_dir($lockDir)) {
+    mkdir($lockDir, 0775, true);
+}
+$lock = fopen($lockDir . '/sync-ews.lock', 'c');
+if ($lock === false || !flock($lock, LOCK_EX | LOCK_NB)) {
+    echo json_encode(['skipped' => 'sinkronisasi sebelumnya masih berjalan', 'at' => date(DATE_ATOM)]), PHP_EOL;
+    exit(0);
+}
+
 $days = null;
 foreach (array_slice($argv, 1) as $arg) {
     if (preg_match('/^--days=(\d{1,2})$/', $arg, $match) === 1) {
@@ -28,5 +39,5 @@ foreach (array_slice($argv, 1) as $arg) {
 }
 
 $summary = ews_sync_readings($days);
-echo json_encode($summary, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), PHP_EOL;
+echo json_encode(['at' => date(DATE_ATOM)] + $summary, JSON_UNESCAPED_UNICODE), PHP_EOL;
 exit($summary['errors'] === [] ? 0 : 1);

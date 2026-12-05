@@ -92,23 +92,11 @@ if ($user !== null && $user['status'] !== 'active'
 }
 
 if ($page === 'logout' && $_SERVER['REQUEST_METHOD'] === 'POST') {
-    if (!csrf_is_valid()) {
-        http_response_code(400);
-        render_page('login', null, ['Sesi formulir tidak valid. Muat ulang halaman lalu coba lagi.']);
-        exit;
-    }
+    // Logout selalu berhasil, juga dari tab lama yang token formulirnya sudah kedaluwarsa.
+    // Cookie sesi SameSite=Lax tidak ikut terkirim pada POST lintas situs, jadi tidak perlu cek CSRF.
     $_SESSION = [];
-    if (ini_get('session.use_cookies')) {
-        $cookie = session_get_cookie_params();
-        setcookie(session_name(), '', time() - 42000, [
-            'path' => $cookie['path'],
-            'domain' => $cookie['domain'],
-            'secure' => $cookie['secure'],
-            'httponly' => $cookie['httponly'],
-            'samesite' => $cookie['samesite'] ?? 'Lax',
-        ]);
-    }
-    session_destroy();
+    session_regenerate_id(true);
+    flash('message', 'Anda telah keluar.');
     redirect_to('/?page=login');
 }
 
@@ -1084,8 +1072,12 @@ if ($user !== null && in_array($page, ['login', 'signup'], true)) {
     redirect_to(ews_landing_url($user));
 }
 
-$errors = [];
-$old = [];
+// Hasil kiriman formulir autentikasi dibawa lewat sesi lalu diarahkan ulang ke GET (pola PRG),
+// agar reload tidak mengirim ulang formulir dan pesan kesalahan tidak menempel.
+$authState = $_SESSION['auth_form'] ?? null;
+unset($_SESSION['auth_form']);
+$errors = is_array($authState['errors'] ?? null) ? $authState['errors'] : [];
+$old = is_array($authState['old'] ?? null) ? $authState['old'] : [];
 $message = flash('message');
 $token = '';
 
@@ -1098,8 +1090,7 @@ if ($page === 'reset-password') {
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && $page !== 'logout') {
     if (!csrf_is_valid()) {
-        $errors[] = 'Sesi formulir tidak valid. Muat ulang halaman lalu coba lagi.';
-        http_response_code(400);
+        $errors[] = 'Sesi formulir sudah kedaluwarsa. Silakan coba lagi.';
     } else {
         if ($page === 'signup') {
             $name = trim(post_value('name'));
@@ -1213,6 +1204,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $page !== 'logout') {
             }
         }
     }
+
+    // Sampai di sini berarti gagal (yang berhasil sudah diarahkan ulang di atas).
+    $_SESSION['auth_form'] = ['errors' => $errors, 'old' => $old];
+    $target = '/?page=' . $page;
+    if ($page === 'reset-password' && $token !== '') {
+        $target .= '&token=' . rawurlencode($token);
+    }
+    redirect_to($target);
 }
 
 render_page($page, $message, $errors, $old, $token);

@@ -221,9 +221,9 @@ function sensor_page_head(string $title): void
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <title><?= e($title) ?> · EWS</title>
-        <link rel="stylesheet" href="/assets/styles.css">
-        <script src="/assets/qrcode.js" defer></script>
-        <script src="/assets/app.js" defer></script>
+        <link rel="stylesheet" href="<?= e(asset_url('styles.css')) ?>">
+        <script src="<?= e(asset_url('qrcode.js')) ?>" defer></script>
+        <script src="<?= e(asset_url('app.js')) ?>" defer></script>
     </head>
     <?php
 }
