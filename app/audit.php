@@ -117,7 +117,7 @@ function audit_action_label(string $action): string
         'user' => 'Pengguna', 'region' => 'Wilayah', 'location' => 'Lokasi', 'sensor' => 'Sensor', 'parameter' => 'Parameter',
         'threshold' => 'Ambang', 'rule' => 'Aturan', 'recipient_group' => 'Kelompok penerima', 'recipient_member' => 'Anggota penerima',
         'integration_token' => 'Token integrasi', 'ingest' => 'Ingest data', 'report' => 'Laporan', 'hazard' => 'Jenis bahaya', 'event' => 'Kejadian',
-        'auth' => 'Akun',
+        'auth' => 'Akun', 'settings' => 'Pengaturan',
     ];
     $verbs = [
         'created' => 'dibuat', 'updated' => 'diubah', 'deleted' => 'dihapus', 'approved' => 'disetujui', 'pending' => 'diajukan',
@@ -127,6 +127,8 @@ function audit_action_label(string $action): string
         'disable_token' => 'dinonaktifkan', 'enable_token' => 'diaktifkan', 'delete_token' => 'dihapus', 'reset_requested' => 'reset password diminta',
         'login' => 'berhasil masuk', 'login_failed' => 'gagal masuk', 'logout' => 'keluar', 'signup' => 'mendaftar',
         'password_reset' => 'password direset lewat email',
+        'mail_updated' => 'email diubah', 'mail_imported' => 'email disalin dari .env', 'mail_cleared' => 'email dikembalikan ke .env',
+        'mail_tested' => 'uji kirim email',
     ];
 
     return ($groups[$group] ?? ucfirst($group)) . ($name !== '' ? ' ' . ($verbs[$name] ?? str_replace('_', ' ', $name)) : '');

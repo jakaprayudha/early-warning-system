@@ -405,6 +405,16 @@ CREATE TABLE IF NOT EXISTS sensor_readings (
     FOREIGN KEY (token_id) REFERENCES integration_tokens(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Pengaturan aplikasi dari menu (Integrasi email, dll.); sama dengan database/migrations/20261205_01_app_settings.sql.
+CREATE TABLE IF NOT EXISTS app_settings (
+    setting_key VARCHAR(100) NOT NULL PRIMARY KEY,
+    setting_value TEXT NOT NULL,
+    is_secret TINYINT(1) NOT NULL DEFAULT 0,
+    updated_by BIGINT NULL,
+    updated_at BIGINT NOT NULL,
+    FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 INSERT IGNORE INTO hazard_types (code, name, description, icon, color, default_unit, is_active, created_at, updated_at) VALUES
     ('weather', 'Cuaca', 'Cuaca ekstrem dan kondisi meteorologi.', '☁', '#3986C6', 'mm/jam', 1, UNIX_TIMESTAMP(), UNIX_TIMESTAMP()),
     ('tornado', 'Tornado', 'Angin puting beliung dan pusaran angin.', '↻', '#8C63B8', 'km/jam', 1, UNIX_TIMESTAMP(), UNIX_TIMESTAMP()),

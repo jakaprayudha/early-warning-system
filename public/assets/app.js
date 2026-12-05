@@ -65,6 +65,18 @@ document.querySelectorAll('form').forEach((form) => {
     confirmation.addEventListener('input', validatePasswords);
 });
 
+// Integrasi email: port mengikuti jenis enkripsi bila masih memakai port bawaan.
+document.querySelectorAll('[data-mail-secure]').forEach((select) => {
+    const port = select.form?.querySelector('[data-mail-port]');
+    if (!port) return;
+    const defaults = { starttls: '587', ssl: '465', none: '25' };
+    select.addEventListener('change', () => {
+        if (Object.values(defaults).includes(port.value) || port.value === '') {
+            port.value = defaults[select.value] || port.value;
+        }
+    });
+});
+
 const locationMap = document.querySelector('[data-location-map]');
 if (locationMap) {
     const points = JSON.parse(locationMap.dataset.points || '[]');

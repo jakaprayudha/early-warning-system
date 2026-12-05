@@ -54,7 +54,7 @@ function db_sync_copy(PDO $from, PDO $to, array $tables): int
 {
     foreach ($tables as $table) {
         if (db_sync_count($to, $table) === null) {
-            throw new RuntimeException("Tabel `$table` belum ada di tujuan. Buka aplikasi sekali pada database itu agar skema terpasang.");
+            throw new RuntimeException("Tabel `$table` belum ada di tujuan. Jalankan dulu migrasi pada database itu: php bin/migrate.php (atau buka aplikasi sekali bila database masih kosong).");
         }
     }
 
