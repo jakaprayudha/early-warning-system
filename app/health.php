@@ -25,7 +25,8 @@ function health_service_checks(): array
     $path = dirname(__DIR__) . '/storage';
     $start = microtime(true);
     try {
-        $ok = db()->query('SELECT 1')->fetchColumn() === 1;
+        // Dibandingkan sebagai angka: PHP 8.0 mengembalikan "1" (string), PHP 8.1+ mengembalikan 1.
+        $ok = (int) db()->query('SELECT 1')->fetchColumn() === 1;
         $latency = (int) round((microtime(true) - $start) * 1000);
         $checks[] = ['Database', $ok ? 'ok' : 'fail', $ok ? 'Terhubung, respons ' . $latency . ' ms.' : 'Query uji gagal.'];
         $version = (string) db()->query('SELECT VERSION()')->fetchColumn();
