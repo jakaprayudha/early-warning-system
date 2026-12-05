@@ -3,8 +3,7 @@
 declare(strict_types=1);
 
 // Sinkronisasi pembacaan backend EWS ke sensor_readings agar tersimpan, masuk riwayat,
-// dan dievaluasi aturan peringatan. Sensor ikut bila protokol = HTTP API, Endpoint = ID
-// perangkat backend (mis. 26WDS02S), status aktif, dan terhubung ke parameter operasional.
+// dan dievaluasi aturan peringatan. Sensor yang ikut: lihat ews_sync_sensors().
 
 const EWS_SYNC_DEFAULT_DAYS = 1;
 
@@ -43,14 +42,41 @@ function ews_sync_value(string $parameterCode, string $sensorUnit, array $item, 
     }
 }
 
+// Sensor aktif yang datanya diambil dari backend, beserta ID perangkatnya (kolom device):
+// sensor HTTP API dengan Endpoint terisi, atau sensor tanpa Endpoint dengan parameter yang
+// didukung di lokasi yang cocok ke perangkat backend (kode/koordinat, lihat ews_location_devices).
 function ews_sync_sensors(): array
 {
-    return db()->query(
+    $byLocation = [];
+    foreach (ews_location_devices() as $entry) {
+        if ($entry['ews_id'] !== null) {
+            $byLocation[$entry['location_id']] = $entry['ews_id'];
+        }
+    }
+
+    $sensors = [];
+    $rows = db()->query(
         "SELECT s.*, p.code AS parameter_code FROM sensors s
          JOIN parameters p ON p.id = s.parameter_id
-         WHERE s.protocol = 'http_api' AND trim(s.endpoint) <> '' AND s.status = 'active'
+         WHERE s.status = 'active'
+           AND p.code IN ('water_level', 'tide_height', 'wind_speed', 'rain_1h')
          ORDER BY s.id"
     )->fetchAll();
+    foreach ($rows as $sensor) {
+        $endpoint = trim((string) $sensor['endpoint']);
+        if ($sensor['protocol'] === 'http_api' && $endpoint !== '') {
+            $device = ews_is_device_id($endpoint) ? $endpoint : null;
+        } elseif ($endpoint === '') {
+            $device = $byLocation[(int) $sensor['location_id']] ?? null;
+        } else {
+            $device = null; // sensor dengan endpoint lain (MQTT/dll.) tidak disentuh
+        }
+        if ($device !== null) {
+            $sensors[] = $sensor + ['device' => $device];
+        }
+    }
+
+    return $sensors;
 }
 
 // Mengambil data backend untuk semua sensor terpetakan dan menyimpan pembacaan yang belum ada.
@@ -70,7 +96,7 @@ function ews_sync_readings(?int $days = null): array
     );
 
     foreach (ews_sync_sensors() as $sensor) {
-        $device = trim((string) $sensor['endpoint']);
+        $device = (string) $sensor['device'];
         $summary['sensors']++;
         try {
             $items = [];
