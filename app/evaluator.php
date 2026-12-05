@@ -301,7 +301,11 @@ function evaluate_alert_rules(?int $now = null): array
     $now ??= time();
     $summary = ['rules' => 0, 'sensors' => 0, 'locations' => 0, 'created' => 0, 'closed' => 0, 'escalated' => 0];
     $connection = db();
-    $connection->exec('BEGIN IMMEDIATE');
+    // Satu evaluasi pada satu waktu (pengganti BEGIN IMMEDIATE SQLite).
+    if ((int) $connection->query("SELECT GET_LOCK('ews_evaluate_rules', 30)")->fetchColumn() !== 1) {
+        throw new RuntimeException('Evaluasi aturan lain masih berjalan.');
+    }
+    $connection->beginTransaction();
     try {
         $rules = $connection->query(
             'SELECT alert_rules.*, regions.timezone FROM alert_rules JOIN regions ON regions.id = alert_rules.region_id
@@ -314,12 +318,14 @@ function evaluate_alert_rules(?int $now = null): array
             $summary['rules']++;
             eval_rule($rule, $now, $summary);
         }
-        $connection->exec('COMMIT');
+        $connection->commit();
     } catch (Throwable $error) {
         if ($connection->inTransaction()) {
-            $connection->exec('ROLLBACK');
+            $connection->rollBack();
         }
         throw $error;
+    } finally {
+        $connection->query("SELECT RELEASE_LOCK('ews_evaluate_rules')")->fetchAll();
     }
 
     $summary['notifications'] = deliver_pending_notifications();

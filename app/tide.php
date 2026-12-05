@@ -35,7 +35,7 @@ function tide_thresholds(array $station): array
          JOIN parameters p ON p.id = t.parameter_id
          WHERE p.code = 'tide_height' AND t.approval_status = 'approved'
            AND (t.location_id = ? OR (t.location_id IS NULL AND (t.region_id IS NULL OR t.region_id IN ($marks))))
-           AND t.valid_from <= date('now') AND (t.valid_until IS NULL OR t.valid_until >= date('now'))
+           AND t.valid_from <= UTC_DATE() AND (t.valid_until IS NULL OR t.valid_until >= UTC_DATE())
          ORDER BY t.value"
     );
     $stmt->execute(array_merge([(int) $station['id']], $chain));

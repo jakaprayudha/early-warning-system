@@ -30,7 +30,7 @@ function render_sensor_fields(?array $sensor, array $locations): void
     <label>Parameter operasional (untuk aturan peringatan)
         <select name="parameter_id">
             <option value="">Tidak dipakai evaluasi</option>
-            <?php foreach (db()->query('SELECT id, name, unit FROM parameters WHERE is_active = 1 ORDER BY name COLLATE NOCASE')->fetchAll() as $param): ?>
+            <?php foreach (db()->query('SELECT id, name, unit FROM parameters WHERE is_active = 1 ORDER BY name')->fetchAll() as $param): ?>
                 <option value="<?= (int) $param['id'] ?>" <?= $sensor !== null && (int) ($sensor['parameter_id'] ?? 0) === (int) $param['id'] ? 'selected' : '' ?>><?= e($param['name'] . ($param['unit'] !== '' ? ' (' . $param['unit'] . ')' : '')) ?></option>
             <?php endforeach; ?>
         </select>

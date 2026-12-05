@@ -37,7 +37,7 @@ function list_parameters(): array
         'SELECT parameters.*, hazard_types.name AS hazard_name,
                 (SELECT COUNT(*) FROM thresholds WHERE thresholds.parameter_id = parameters.id) AS threshold_count
          FROM parameters JOIN hazard_types ON hazard_types.code = parameters.hazard_code
-         ORDER BY parameters.is_active DESC, hazard_types.name COLLATE NOCASE, parameters.name COLLATE NOCASE'
+         ORDER BY parameters.is_active DESC, hazard_types.name, parameters.name'
     )->fetchAll();
 }
 
@@ -192,8 +192,8 @@ function list_thresholds(array $user, array $filters = []): array
          LEFT JOIN users creator ON creator.id = thresholds.created_by
          LEFT JOIN users decider ON decider.id = thresholds.decided_by
          WHERE ' . implode(' AND ', $where) . '
-         ORDER BY hazard_types.name COLLATE NOCASE, parameters.name COLLATE NOCASE,
-                  regions.name COLLATE NOCASE, thresholds.priority DESC, thresholds.version DESC'
+         ORDER BY hazard_types.name, parameters.name,
+                  regions.name, thresholds.priority DESC, thresholds.version DESC'
     );
     $statement->execute($params);
 

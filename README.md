@@ -1,10 +1,10 @@
 # Early Warning System
 
-Portal autentikasi awal EWS menggunakan PHP native, SQLite, HTML, CSS, dan JavaScript tanpa framework.
+Portal autentikasi awal EWS menggunakan PHP native, MySQL/MariaDB, HTML, CSS, dan JavaScript tanpa framework.
 
 ## Kebutuhan
 
-- PHP 8.1 atau lebih baru dengan ekstensi `PDO_SQLite`
+- PHP 8.1 atau lebih baru dengan ekstensi `pdo_mysql`, serta MySQL 8.0.16+ atau MariaDB 10.4+
 - Konfigurasi pengiriman email PHP (`mail()`) untuk reset password
 
 ## Menjalankan secara lokal
@@ -17,7 +17,9 @@ APP_BASE_URL=http://localhost:8000 APP_MAIL_FROM=no-reply@example.test php -S lo
 
 `APP_MAIL_FROM` harus diganti dengan alamat pengirim yang diizinkan oleh konfigurasi mail server. Jika aplikasi dijalankan di jaringan publik, gunakan HTTPS dan `APP_BASE_URL` dengan URL HTTPS.
 
-Database SQLite bernama `db_ews` dibuat otomatis di `storage/db_ews.sqlite`, di luar direktori publik. Lokasinya dapat diubah dengan variabel lingkungan `EWS_DB_PATH`. Direktori database harus dapat ditulis oleh proses PHP.
+Database memakai MySQL/MariaDB. Atur koneksi di `.env`: `DB_HOST`, `DB_PORT`, `DB_DATABASE` (default `db_ews`), `DB_USERNAME`, `DB_PASSWORD` (atau `DB_SOCKET`). Buat database kosongnya (`CREATE DATABASE db_ews CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;`); skema `database/mysql_schema.sql` dipasang otomatis saat aplikasi pertama kali dibuka. Database bisa dikelola dengan klien MySQL biasa (TablePlus, DBeaver, phpMyAdmin, dll.). Waktu disimpan sebagai Unix timestamp (detik, UTC).
+
+**Pindah dari SQLite lama:** `php bin/migrate-sqlite-to-mysql.php [storage/db_ews.sqlite]` menyalin seluruh data ke database MySQL di `.env` (tambahkan `--force` untuk menimpa isi MySQL). File SQLite tidak diubah. Berkas seed di `database/*.sql` di bawah ini masih berformat SQLite; untuk data baru, gunakan migrasi ini atau isi lewat aplikasi.
 
 ## Membuat administrator pertama
 

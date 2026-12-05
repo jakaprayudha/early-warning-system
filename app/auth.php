@@ -147,7 +147,7 @@ function user_regions(?array $user): array
 
     if ($user['role'] === 'system_admin') {
         return db()->query(
-            'SELECT id, code, name, parent_id FROM regions ORDER BY name COLLATE NOCASE'
+            'SELECT id, code, name, parent_id FROM regions ORDER BY name'
         )->fetchAll();
     }
 
@@ -159,7 +159,7 @@ function user_regions(?array $user): array
          )
          SELECT regions.id, regions.code, regions.name, regions.parent_id
          FROM regions JOIN scoped ON regions.id = scoped.id
-         ORDER BY regions.name COLLATE NOCASE'
+         ORDER BY regions.name'
     );
     $statement->execute(['user_id' => $user['id']]);
 
@@ -193,7 +193,7 @@ function user_has_region_access(?array $user, int $regionId): bool
 function all_regions(): array
 {
     return db()->query(
-        'SELECT id, code, name, parent_id FROM regions ORDER BY name COLLATE NOCASE'
+        'SELECT id, code, name, parent_id FROM regions ORDER BY name'
     )->fetchAll();
 }
 
@@ -398,7 +398,7 @@ function alert_hazards(bool $activeOnly = false): array
     if ($activeOnly) {
         $sql .= ' WHERE is_active = 1';
     }
-    $sql .= ' ORDER BY name COLLATE NOCASE';
+    $sql .= ' ORDER BY name';
 
     $hazards = [];
     foreach (db()->query($sql)->fetchAll() as $hazard) {
@@ -415,7 +415,7 @@ function list_hazard_types(): array
                 (SELECT COUNT(*) FROM alert_events
                  WHERE alert_events.hazard_type = hazard_types.code) AS event_count
          FROM hazard_types
-         ORDER BY is_active DESC, name COLLATE NOCASE'
+         ORDER BY is_active DESC, name'
     )->fetchAll();
 }
 
@@ -659,13 +659,13 @@ function list_alert_events(array $user, array $filters = [], bool $activeOnly = 
         ? trim($filters['q'])
         : '';
     if ($search !== '') {
-        $conditions[] = '(events.location_name LIKE :search
-            OR events.trigger_indicator LIKE :search
-            OR events.trigger_value LIKE :search
-            OR events.source_label LIKE :search
-            OR regions.name LIKE :search
-            OR regions.code LIKE :search)';
-        $params[':search'] = '%' . str_replace(['%', '_'], ['\\%', '\\_'], $search) . '%';
+        $conditions[] = '(events.location_name LIKE :search ESCAPE "!"
+            OR events.trigger_indicator LIKE :search ESCAPE "!"
+            OR events.trigger_value LIKE :search ESCAPE "!"
+            OR events.source_label LIKE :search ESCAPE "!"
+            OR regions.name LIKE :search ESCAPE "!"
+            OR regions.code LIKE :search ESCAPE "!")';
+        $params[':search'] = '%' . sql_like_escape($search) . '%';
     }
 
     $sql = 'SELECT events.*, regions.name AS region_name, regions.code AS region_code,
@@ -718,7 +718,7 @@ function alert_event_assignees(int $regionId): array
         "SELECT id, name, role, status FROM users
          WHERE status = 'active'
            AND role IN ('system_admin', 'operator', 'field_officer')
-         ORDER BY name COLLATE NOCASE"
+         ORDER BY name"
     )->fetchAll();
 
     return array_values(array_filter(
