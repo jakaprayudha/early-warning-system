@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.ewsconnect.deliserdang",
+      "sha256_cert_fingerprints": [
+        "54:78:81:14:60:06:6D:23:C2:6D:64:1F:84:E6:70:E9:F9:6A:D5:2F:93:EF:7B:38:50:B8:F9:62:C9:12:91:4A"
+      ]
+    }
+  }
+]

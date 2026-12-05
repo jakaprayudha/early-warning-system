@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="LauncherTheme" parent="android:Theme.Translucent.NoTitleBar">
+        <item name="android:statusBarColor">@color/ews_dark</item>
+        <item name="android:navigationBarColor">@color/ews_dark</item>
+    </style>
+</resources>

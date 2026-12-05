@@ -1,0 +1,8 @@
+# Kunci tanda tangan APK & kata sandinya: JANGAN di-commit, simpan cadangannya di tempat aman.
+/keystore/
+/keystore.properties
+/.gradle/
+/build/
+/app/build/
+/local.properties
+/dist/
