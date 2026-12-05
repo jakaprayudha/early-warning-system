@@ -34,7 +34,7 @@ function render_whatsapp_page(array $user, ?string $message, ?string $error): vo
     $ready = $settings['token'] !== '';
     $kinds = [
         'up' => 'Naik tingkat', 'down' => 'Turun tingkat', 'normal' => 'Kembali normal', 'offline' => 'Sensor tidak mengirim',
-        'online' => 'Sensor kembali', 'digest' => 'Ringkasan harian', 'blast' => 'Blast', 'test' => 'Uji kirim', 'bot' => 'Balasan bot',
+        'online' => 'Sensor kembali', 'digest' => 'Ringkasan harian', 'blast' => 'Blast', 'test' => 'Uji kirim', 'bot' => 'Balasan bot', 'signup' => 'Pendaftar baru',
     ];
     $statusLabels = ['sent' => ['Terkirim', 'approval-approved'], 'pending' => ['Antre', 'approval-pending'], 'failed' => ['Gagal', 'approval-rejected'], 'skipped' => ['Tanpa penerima', 'approval-draft']];
     ?>

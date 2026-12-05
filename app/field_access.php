@@ -224,3 +224,124 @@ function point_user_may_open(string $page, string $section): bool
 
     return true;
 }
+
+// ---------------------------------------------------------------- pemberitahuan pendaftar baru
+
+// Batas pemberitahuan per jam: halaman Daftar terbuka untuk umum, jadi pendaftaran massal tidak
+// boleh membanjiri kotak masuk admin. Di atas batas ini admin tetap melihat angka "Menunggu
+// persetujuan" di menu Pengguna & akses.
+const SIGNUP_NOTIFY_PER_HOUR = 10;
+
+// Dijadwalkan setelah respons terkirim agar halaman Daftar tidak menunggu SMTP/WhatsApp.
+function signup_notify_admins_later(int $userId): void
+{
+    register_shutdown_function(static function () use ($userId): void {
+        if (function_exists('fastcgi_finish_request')) {
+            fastcgi_finish_request();
+        } elseif (function_exists('litespeed_finish_request')) {
+            litespeed_finish_request();
+        }
+        try {
+            signup_notify_admins($userId);
+        } catch (Throwable $error) {
+            error_log('Pemberitahuan pendaftar baru gagal: ' . $error->getMessage());
+        }
+    });
+}
+
+// Mengembalikan jumlah email & WA yang dikirim (untuk pengujian/log).
+function signup_notify_admins(int $userId): array
+{
+    $result = ['email' => 0, 'wa' => 0, 'skipped' => ''];
+    $recent = db()->prepare("SELECT COUNT(*) FROM access_audit_log WHERE action = 'auth.signup' AND created_at >= ?");
+    $recent->execute([time() - 3600]);
+    if ((int) $recent->fetchColumn() > SIGNUP_NOTIFY_PER_HOUR) {
+        $result['skipped'] = 'batas per jam terlampaui';
+
+        return $result;
+    }
+    $statement = db()->prepare('SELECT id, name, email, role, status, created_at FROM users WHERE id = ?');
+    $statement->execute([$userId]);
+    $applicant = $statement->fetch();
+    if ($applicant === false || $applicant['status'] !== 'pending') {
+        $result['skipped'] = 'akun tidak menunggu persetujuan';
+
+        return $result;
+    }
+    $profile = user_profiles_map()[$userId] ?? null;
+    $type = (string) ($profile['account_type'] ?? 'general');
+    $points = [];
+    $names = ews_point_names();
+    foreach (user_locations_map()[$userId] ?? [] as $locationId) {
+        $points[] = $names[$locationId] ?? ('#' . $locationId);
+    }
+    $pending = (int) db()->query("SELECT COUNT(*) FROM users WHERE status = 'pending'")->fetchColumn();
+    $time = function_exists('email_alert_time') ? email_alert_time((int) $applicant['created_at']) : date('d M Y H:i', (int) $applicant['created_at']);
+    $details = ['Nama' => (string) $applicant['name'], 'Email' => (string) $applicant['email'], 'Jenis akun' => account_types()[$type] ?? $type];
+    if ($profile !== null && $type !== 'general') {
+        $details['Desa / instansi'] = $profile['organization'] !== '' ? $profile['organization'] : '—';
+        $details['Jabatan'] = $profile['position'] !== '' ? $profile['position'] : '—';
+        $details['No. HP / WA'] = $profile['phone'] !== '' ? $profile['phone'] : '—';
+        $details['Titik EWS diminta'] = $points === [] ? '—' : implode(', ', $points);
+    }
+    $details['Waktu daftar'] = $time;
+    $base = rtrim((string) (env_value('APP_BASE_URL') ?? ''), '/');
+    $link = $base === '' ? null : $base . '/?page=admin&status=pending';
+    $title = 'Pendaftar baru menunggu persetujuan';
+    $lead = $applicant['name'] . ' mendaftar sebagai ' . strtolower($details['Jenis akun'])
+        . ($points === [] ? '' : ' untuk ' . count($points) . ' titik EWS') . '. Saat ini ada ' . $pending . ' akun menunggu persetujuan.';
+    $reason = 'Anda menerima pemberitahuan ini sebagai administrator sistem EWS. Periksa identitas pendaftar sebelum menyetujui akses.';
+
+    $admins = db()->query(
+        "SELECT u.id, u.name, u.email, p.phone FROM users u LEFT JOIN user_profiles p ON p.user_id = u.id
+         WHERE u.role = 'system_admin' AND u.status = 'active'"
+    )->fetchAll();
+
+    if (function_exists('smtp_config') && smtp_config() !== null) {
+        $text = $title . "\n\n" . $lead . "\n\n";
+        foreach ($details as $label => $value) {
+            $text .= str_pad($label, 18) . ': ' . $value . "\n";
+        }
+        $text .= ($link === null ? '' : "\nTinjau pendaftar: " . $link . "\n") . "\n" . $reason . "\n";
+        $html = function_exists('email_alert_html')
+            ? email_alert_html('watch', $title, $lead, $details, $link, $link === null ? null : 'Tinjau pendaftar', $reason)
+            : null;
+        foreach ($admins as $admin) {
+            try {
+                send_smtp_mail((string) $admin['email'], '[EWS] Pendaftar baru: ' . $applicant['name'] . ' (' . $details['Jenis akun'] . ')', $text, $html);
+                $result['email']++;
+            } catch (Throwable $error) {
+                error_log('Email pendaftar baru ke ' . $admin['email'] . ' gagal: ' . $error->getMessage());
+            }
+        }
+    }
+
+    if (function_exists('wa_configured') && wa_configured()) {
+        $country = wa_settings()['country_code'];
+        $targets = [];
+        foreach ($admins as $admin) {
+            $target = ($admin['phone'] ?? '') === '' ? null : wa_normalize_target((string) $admin['phone'], $country);
+            if ($target !== null) {
+                $targets[$target] = (string) $admin['name'];
+            }
+        }
+        if ($targets !== []) {
+            $wa = ['🆕 *' . $title . '*', '', $lead, ''];
+            foreach ($details as $label => $value) {
+                $wa[] = '• ' . $label . ': ' . $value;
+            }
+            if ($link !== null) {
+                $wa[] = '';
+                $wa[] = 'Tinjau: ' . $link;
+            }
+            $batch = 'signup:' . $userId;
+            wa_queue($batch, 'signup', null, null, null, $targets, implode("\n", $wa), time());
+            wa_deliver_batch($batch, wa_settings());
+            $sent = db()->prepare("SELECT COUNT(*) FROM wa_outbox WHERE batch_key = ? AND status = 'sent'");
+            $sent->execute([$batch]);
+            $result['wa'] = (int) $sent->fetchColumn();
+        }
+    }
+
+    return $result;
+}

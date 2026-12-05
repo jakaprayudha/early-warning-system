@@ -1469,6 +1469,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $page !== 'logout') {
                     db()->commit();
                     record_auth_event($newUserId, 'signup', ['email' => $email, 'account_type' => $profile['account_type'] ?? 'general']
                         + ($locationIds === [] ? [] : ['location_ids' => $locationIds, 'organization' => $profile['organization']]));
+                    signup_notify_admins_later($newUserId);
                     flash(
                         'message',
                         'Pendaftaran berhasil. Akun menunggu persetujuan administrator sebelum dapat digunakan.'
