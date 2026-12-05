@@ -29,7 +29,7 @@ function tornado_region_chain(int $regionId): array
 function tornado_thresholds(array $station): array
 {
     $chain = tornado_region_chain((int) $station['region_id']);
-    $marks = implode(',', array_fill(0, count($chain), '?'));
+    $marks = $chain === [] ? 'NULL' : implode(',', array_fill(0, count($chain), '?'));
     $stmt = db()->prepare(
         "SELECT t.severity, t.operator, t.value, p.unit FROM thresholds t
          JOIN parameters p ON p.id = t.parameter_id
@@ -121,125 +121,60 @@ function tornado_dummy_history(string $code): array{
 }
 
 
-function tornado_sensor_today(string $ewsId, string $today): array{
-    $token = getenv('EWS_API_TOKEN');
-    if (!is_string($token) || $token === '') {
-        throw new RuntimeException('EWS_API_TOKEN belum diatur');
-    }
-
-    $url = getenv('EWS_SENSOR_API_URL') ?: 'http://72.62.124.177:3200/api/getAllDataSensorLama';
-    $ch = curl_init($url);
-    if ($ch === false) {
-        throw new RuntimeException('Gagal memulai cURL');
-    }
-
-    curl_setopt_array($ch, [
-        CURLOPT_POST => true,
-        CURLOPT_POSTFIELDS => json_encode([
-            'EWSid' => $ewsId,
-            'token' => $token
-        ], JSON_THROW_ON_ERROR),
-        CURLOPT_HTTPHEADER => [
-            'Content-Type: application/json',
-            'Accept: application/json'
-        ],
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_CONNECTTIMEOUT => 5,
-        CURLOPT_TIMEOUT => 20,
-    ]);
-    $raw = curl_exec($ch);
-    $http = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    $error = curl_error($ch);
-    unset($ch);
-    if (!is_string($raw)) {
-        throw new RuntimeException('API tidak dapat dihubungi: ' . $error);
-    }
-    if ($http !== 200) {
-        throw new RuntimeException('Sensor API HTTP ' . $http);
-    }
-    $payload = json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
-    if (!is_array($payload) || ($payload['success'] ?? false) !== true || !is_array($payload['data'] ?? null)) {
-        throw new RuntimeException('Format respons API tidak sesuai');
-    }
-    $number = static fn(mixed $value): ?float =>
-    $value !== null && $value !== '' && is_numeric($value) ? (float) $value : null;
-    $tz = new DateTimeZone('Asia/Jakarta');
+// Pembacaan angin hari ini untuk satu lokasi, dari perangkat backend yang dipetakan.
+function tornado_sensor_today(string $code, string $today): array
+{
     $rows = [];
-    foreach ($payload['data'] as $item) {
-        if (!is_array($item) || (string) ($item['ews_id'] ?? '') !== $ewsId || ($item['tanggal'] ?? '') !== $today) {
-            continue;
-        }
-        $time = $item['waktu'] ?? null;
-        if (!is_string($time) || !preg_match('/^\d{2}:\d{2}:\d{2}$/', $time)) {
-            continue;
-        }
-
-        $date = DateTimeImmutable::createFromFormat(
-            '!Y-m-d H:i:s',
-            "$today $time",
-            $tz
-        );
-
-        if (!$date || $date->format('Y-m-d H:i:s') !== "$today $time") {
-            continue;
-        }
+    foreach (ews_api_rows_for_date(ews_device_id($code), $today) as $item) {
+        $at = $item['_at'];
         $rows[] = [
             'id' => isset($item['id']) ? (int) $item['id'] : null,
-            'ews_id' => $ewsId,
+            'code' => $code,
+            'ews_id' => (string) $item['ews_id'],
             'tanggal' => $today,
-            'waktu' => $time,
-            'observed_at' => $date->format(DATE_ATOM),
-            'wind_kmh' => $number($item['kecepatan_angin'] ?? null),
-            'wind_deg' => $number($item['derajat_angin'] ?? null),
+            'waktu' => (string) $item['waktu'],
+            'observed_at' => $at->format(DATE_ATOM),
+            'wind_kmh' => ews_api_number($item['kecepatan_angin'] ?? null),
+            'wind_deg' => ews_api_number($item['derajat_angin'] ?? null),
             'wind_direction' => is_string($item['arah_angin'] ?? null) ? $item['arah_angin'] : null,
-            'temperature_c' => $number($item['suhu'] ?? null),
-            'humidity_pct' => $number($item['kelembapan'] ?? null),
-            'pressure_hpa' => $number($item['tekanan'] ?? null),
-            'rain_mm' => $number($item['curah_hujan'] ?? null),
-            'lightning_count' => $number($item['jumlah_petir'] ?? null),
-            'lightning_distance' => $number($item['jarak_petir'] ?? null),
-            'noise' => $number($item['noise'] ?? null),
-            'disturber' => $number($item['disturber'] ?? null),
+            'temperature_c' => ews_api_number($item['suhu'] ?? null),
+            'humidity_pct' => ews_api_number($item['kelembapan'] ?? null),
+            'pressure_hpa' => ews_api_number($item['tekanan'] ?? null),
+            'rain_mm' => ews_api_number($item['curah_hujan'] ?? null),
+            'lightning_count' => ews_api_number($item['jumlah_petir'] ?? null),
+            'lightning_distance' => ews_api_number($item['jarak_petir'] ?? null),
+            'noise' => ews_api_number($item['noise'] ?? null),
+            'disturber' => ews_api_number($item['disturber'] ?? null),
             'change_1h_kmh' => null,
             'trend' => 'TIDAK_ADA_DATA',
-            '_ts' => $date->getTimestamp(),
+            '_ts' => $at->getTimestamp(),
         ];
     }
 
-    usort($rows, static fn(array $a, array $b): int => ($a['_ts'] <=> $b['_ts']) ?: (($a['id'] ?? 0) <=> ($b['id'] ?? 0)));
     foreach ($rows as $i => &$row) {
         if ($row['wind_kmh'] === null) {
             continue;
         }
-
+        // Perubahan 1 jam: pembacaan terdekat dengan t-60 menit (toleransi 7 menit).
         $target = $row['_ts'] - 3600;
         $bestDiff = 421;
         $prior = null;
-
         for ($j = $i - 1; $j >= 0; $j--) {
             if ($rows[$j]['_ts'] < $target - 420) {
                 break;
             }
-
             if ($rows[$j]['wind_kmh'] === null) {
                 continue;
             }
-
             $diff = abs($rows[$j]['_ts'] - $target);
-
             if ($diff < $bestDiff) {
                 $bestDiff = $diff;
                 $prior = $rows[$j]['wind_kmh'];
             }
         }
         if ($prior !== null) {
-            $row['change_1h_kmh'] = round(
-                $row['wind_kmh'] - $prior,
-                2
-            );
-            $row['trend'] = tornado_trend(
-                $row['change_1h_kmh']
-            );
+            $row['change_1h_kmh'] = round($row['wind_kmh'] - $prior, 2);
+            $row['trend'] = tornado_trend($row['change_1h_kmh']);
         }
     }
     unset($row);
@@ -247,6 +182,7 @@ function tornado_sensor_today(string $ewsId, string $today): array{
         unset($row['_ts']);
     }
     unset($row);
+
     return $rows;
 }
 

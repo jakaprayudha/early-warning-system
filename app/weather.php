@@ -93,221 +93,58 @@ function weather_dummy_history(string $code): array
 }
 
 
-function weather_sensor_today(string $ewsId, string $today): array
+// Pembacaan cuaca hari ini untuk satu lokasi, dari perangkat backend yang dipetakan.
+function weather_sensor_today(string $code, string $today): array
 {
-    $token = getenv('EWS_API_TOKEN');
-
-    if (!is_string($token) || $token === '') {
-        throw new RuntimeException('EWS_API_TOKEN belum diatur');
-    }
-
-    $url = getenv('EWS_SENSOR_API_URL')
-        ?: 'http://72.62.124.177:3200/api/getAllDataSensorLama';
-
-    $ch = curl_init($url);
-
-    if ($ch === false) {
-        throw new RuntimeException('Gagal menyiapkan cURL');
-    }
-
-    curl_setopt_array($ch, [
-        CURLOPT_POST => true,
-        CURLOPT_POSTFIELDS => json_encode([
-            'EWSid' => $ewsId,
-            'token' => $token
-        ], JSON_THROW_ON_ERROR),
-        CURLOPT_HTTPHEADER => [
-            'Content-Type: application/json',
-            'Accept: application/json'
-        ],
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_CONNECTTIMEOUT => 5,
-        CURLOPT_TIMEOUT => 20,
-    ]);
-
-    $raw = curl_exec($ch);
-    $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    $error = curl_error($ch);
-
-    unset($ch); // Tidak perlu curl_close() pada PHP 8.5
-
-    if (!is_string($raw)) {
-        throw new RuntimeException('Sensor API gagal: ' . $error);
-    }
-
-    if ($status !== 200) {
-        throw new RuntimeException('Sensor API HTTP ' . $status);
-    }
-
-    $payload = json_decode(
-        $raw,
-        true,
-        512,
-        JSON_THROW_ON_ERROR
-    );
-
-    if (
-        !is_array($payload) ||
-        ($payload['success'] ?? false) !== true ||
-        !is_array($payload['data'] ?? null)
-    ) {
-        throw new RuntimeException(
-            'Format respons sensor tidak sesuai'
-        );
-    }
-
-    $number = static function (mixed $value): ?float {
-        if (
-            $value === null ||
-            $value === '' ||
-            !is_numeric($value)
-        ) {
-            return null;
-        }
-
-        $n = (float) $value;
-        return is_finite($n) ? $n : null;
-    };
-
-    $tz = new DateTimeZone('Asia/Jakarta');
     $rows = [];
-
-    foreach ($payload['data'] as $item) {
-        if (
-            !is_array($item) ||
-            (string) ($item['ews_id'] ?? '') !== $ewsId ||
-            ($item['tanggal'] ?? '') !== $today
-        ) {
-            continue;
-        }
-
-        $time = $item['waktu'] ?? null;
-
-        if (
-            !is_string($time) ||
-            !preg_match('/^\d{2}:\d{2}:\d{2}$/', $time)
-        ) {
-            continue;
-        }
-
-        $dateTime = DateTimeImmutable::createFromFormat(
-            '!Y-m-d H:i:s',
-            "$today $time",
-            $tz
-        );
-
-        if (
-            !$dateTime ||
-            $dateTime->format('Y-m-d H:i:s') !== "$today $time"
-        ) {
-            continue;
-        }
-
+    foreach (ews_api_rows_for_date(ews_device_id($code), $today) as $item) {
+        $at = $item['_at'];
         $rows[] = [
-            'id' => isset($item['id'])
-                ? (int) $item['id']
-                : null,
-
-            'code' => $ewsId,
-            'ews_id' => $ewsId,
+            'id' => isset($item['id']) ? (int) $item['id'] : null,
+            'code' => $code,
+            'ews_id' => (string) $item['ews_id'],
             'tanggal' => $today,
-            'waktu' => $time,
-            'observed_at' => $dateTime->format(DATE_ATOM),
-
-            // Nilai mentah curah_hujan diasumsikan akumulasi mm.
-            'rain_total_mm' => $number(
-                $item['curah_hujan'] ?? null
-            ),
-
-            // Dihitung setelah data diurutkan.
+            'waktu' => (string) $item['waktu'],
+            'observed_at' => $at->format(DATE_ATOM),
+            // curah_hujan dari backend adalah akumulasi harian (mm).
+            'rain_total_mm' => ews_api_number($item['curah_hujan'] ?? null),
             'rain_mm_h' => null,
-
-            'temperature_c' => $number(
-                $item['suhu'] ?? null
-            ),
-
-            'humidity_pct' => $number(
-                $item['kelembapan'] ?? null
-            ),
-
-            'wind_kmh' => $number(
-                $item['kecepatan_angin'] ?? null
-            ),
-
-            'wind_deg' => $number(
-                $item['derajat_angin'] ?? null
-            ),
-
-            'wind_direction' => is_string(
-                $item['arah_angin'] ?? null
-            ) ? trim($item['arah_angin']) : null,
-
-            'pressure_hpa' => $number(
-                $item['tekanan'] ?? null
-            ),
-
-            '_ts' => $dateTime->getTimestamp(),
+            'temperature_c' => ews_api_number($item['suhu'] ?? null),
+            'humidity_pct' => ews_api_number($item['kelembapan'] ?? null),
+            'wind_kmh' => ews_api_number($item['kecepatan_angin'] ?? null),
+            'wind_deg' => ews_api_number($item['derajat_angin'] ?? null),
+            'wind_direction' => is_string($item['arah_angin'] ?? null) ? trim($item['arah_angin']) : null,
+            'pressure_hpa' => ews_api_number($item['tekanan'] ?? null),
+            '_ts' => $at->getTimestamp(),
         ];
     }
 
-    // Urutkan dari waktu terlama ke terbaru.
-    usort($rows, static fn(array $a, array $b): int =>
-        ($a['_ts'] <=> $b['_ts'])
-        ?: (($a['id'] ?? 0) <=> ($b['id'] ?? 0))
-    );
-
+    // Intensitas hujan (mm/jam) dari selisih akumulasi pada interval valid <= 15 menit.
     $prevTotal = null;
     $prevTime = null;
-
     foreach ($rows as &$row) {
         $total = $row['rain_total_mm'];
-
-        if (
-            $total !== null &&
-            $prevTotal !== null &&
-            $prevTime !== null
-        ) {
+        if ($total !== null && $prevTotal !== null && $prevTime !== null) {
             $elapsed = $row['_ts'] - $prevTime;
-
-            // Hanya hitung pada interval valid <= 15 menit.
-            // Jika penghitung di-reset, hasil dibiarkan null.
-            if (
-                $elapsed > 0 &&
-                $elapsed <= 900 &&
-                $total >= $prevTotal
-            ) {
-                $row['rain_mm_h'] = round(
-                    ($total - $prevTotal) * 3600 / $elapsed,
-                    2
-                );
+            if ($elapsed > 0 && $elapsed <= 900 && $total >= $prevTotal) {
+                $row['rain_mm_h'] = round(($total - $prevTotal) * 3600 / $elapsed, 2);
             }
         }
-
-        $prevTotal = $total;
-        $prevTime = $row['_ts'];
-
+        if ($total !== null) {
+            $prevTotal = $total;
+            $prevTime = $row['_ts'];
+        }
         unset($row['_ts']);
     }
-
     unset($row);
 
     return $rows;
 }
 
-
-// GANTI fungsi weather_fetch_feed() lama.
-// Parameter kedua tetap opsional.
-function weather_fetch_feed(
-    array $codes,
-    bool $history = false
-): array {
-    $now = new DateTimeImmutable(
-        'now',
-        new DateTimeZone('Asia/Jakarta')
-    );
-
+function weather_fetch_feed(array $codes, bool $history = false): array
+{
+    $now = new DateTimeImmutable('now', new DateTimeZone('Asia/Jakarta'));
     $today = $now->format('Y-m-d');
-
     $feed = [
         'source' => 'live',
         'date' => $today,
@@ -320,25 +157,16 @@ function weather_fetch_feed(
 
     foreach ($codes as $code) {
         $list = weather_sensor_today((string) $code, $today);
-
-        $last = $list === []
-            ? null
-            : $list[count($list) - 1];
-
+        $last = $list === [] ? null : $list[count($list) - 1];
         // stations tetap ARRAY agar dashboard lama kompatibel.
-        $feed['stations'][] = [
-            'code' => (string) $code
-        ] + ($last ?? []);
-
+        $feed['stations'][] = ['code' => (string) $code] + ($last ?? []);
         if ($history) {
             array_push($feed['data'], ...$list);
         }
-
         if (count($codes) === 1) {
             $feed['latest'] = $last;
         }
     }
-
     if ($history && count($codes) === 1) {
         $feed['history'] = $feed['data'];
     }

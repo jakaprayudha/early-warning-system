@@ -17,6 +17,8 @@ require dirname(__DIR__) . '/app/rules_views.php';
 require dirname(__DIR__) . '/app/recipients.php';
 require dirname(__DIR__) . '/app/recipients_views.php';
 require dirname(__DIR__) . '/app/integrations.php';
+require dirname(__DIR__) . '/app/ews_api.php';
+require dirname(__DIR__) . '/app/ews_sync.php';
 require dirname(__DIR__) . '/app/integrations_views.php';
 require dirname(__DIR__) . '/app/reports.php';
 require dirname(__DIR__) . '/app/reports_views.php';

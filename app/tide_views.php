@@ -4,7 +4,12 @@ declare(strict_types=1);
 
 function render_tide_page(array $user): void{
     $stations = tide_stations($user);
-    $feed = tide_fetch_feed(array_map(static fn(array $s): string => (string) $s['code'], $stations));
+    try {
+        $feed = tide_build_feed($stations);
+    } catch (Throwable $e) {
+        error_log('[TIDE PAGE] ' . $e->getMessage());
+        $feed = ['source' => 'error', 'stations' => []];
+    }
     $readings = [];
     foreach ($feed['stations'] as $row) {
         $readings[(string) $row['code']] = $row;
@@ -20,16 +25,16 @@ function render_tide_page(array $user): void{
     $cards = [];
     foreach ($stations as $station) {
         $r = $readings[(string) $station['code']] ?? null;
-        $cm = $r === null ? null : (float) $r['tide_level_m'];
+        $cm = ($r['tide_level_m'] ?? null) === null ? null : (float) $r['tide_level_m'];
         $level = $cm === null ? 'normal' : tide_level($cm, $station['thresholds']);
         $counts[$level]++;
         if ($cm !== null) {
             $maxLevel = max($maxLevel, $cm);
-            $rising += tide_trend((float) $r['change_1h_m']) === 'rising' ? 1 : 0;
+            $rising += tide_trend((float) ($r['change_1h_m'] ?? 0)) === 'rising' ? 1 : 0;
         }
         $cards[] = [$station, $r, $cm, $level];
     }
-    $sourceLabel = $feed['source'] === 'live' ? 'Sumber: API sensor' : 'Sumber: data simulasi';
+    $sourceLabel = $feed['source'] === 'live' ? 'Sumber: API sensor' : 'Sensor tidak tersedia';
     ?>
     <section class="hazard-types-section weather-page tide-page" data-tide-page data-feed-url="/?page=api-tide-feed" data-levels="<?= e(json_encode($levels, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)) ?>">
         <div class="section-heading">
@@ -43,7 +48,7 @@ function render_tide_page(array $user): void{
         <div class="weather-summary">
             <article><span>Pos pantai/muara</span><strong><?= count($stations) ?></strong></article>
             <article><span>Status Waspada ke atas</span><strong data-tide-alerting><?= count($stations) - $counts['normal'] ?></strong></article>
-            <article><span>Pasang tertinggi</span><strong><span data-tide-max><?= e($fmt2($maxLevel)) ?></span><small> cm</small></strong></article>
+            <article><span>Pasang tertinggi</span><strong><span data-tide-max><?= e($fmt2($maxLevel)) ?></span><small> m</small></strong></article>
             <article><span>Sedang pasang naik</span><strong data-tide-rising><?= $rising ?></strong></article>
             <article><span>Pembaruan terakhir</span><strong class="weather-clock" data-tide-updated><?= e($local(null)) ?></strong></article>
         </div>
@@ -55,8 +60,8 @@ function render_tide_page(array $user): void{
         <?php else: ?>
             <div class="weather-grid">
                 <?php foreach ($cards as [$station, $r, $cm, $level]):
-                    $change = $r === null ? 0.0 : (float) $r['change_1h_m'];
-                    $trend = tide_trend($change);
+                    $change = ($r['change_1h_m'] ?? null) === null ? null : (float) $r['change_1h_m'];
+                    $trend = tide_trend($change ?? 0.0);
                     $top = max(array_map(static fn(array $t): float => $t['value'], $station['thresholds']) ?: [2.0]) * 1.25;
                     $pct = $cm === null ? 0 : (int) min(100, round($cm / $top * 100 / 5) * 5);
                 ?>
@@ -68,22 +73,22 @@ function render_tide_page(array $user): void{
                             </div>
                             <span class="weather-level river-<?= e($level) ?>" data-field="level"><?= e($levels[$level]) ?></span>
                         </header>
-                        <div class="weather-rain"><strong data-field="level_cm"><?= $cm === null ? '—' : e($fmt2($cm)) ?></strong><span>cm</span>
+                        <div class="weather-rain"><strong data-field="level_cm"><?= $cm === null ? '—' : e($fmt2($cm)) ?></strong><span>m</span>
                             <em class="river-trend trend-<?= e($trend) ?>" data-field="trend"><?= e($trends[$trend][1] . ' ' . $trends[$trend][0]) ?></em>
                         </div>
                         <div class="river-gauge" aria-hidden="true"><i class="river-fill river-<?= e($level) ?> bar-w-<?= $pct ?>" data-field="gauge"></i></div>
                         <dl class="weather-metrics">
                             <div>
                                 <dt>Perubahan 1 jam</dt>
-                                <dd><span data-field="change"><?= $r === null ? '—' : e(($change > 0 ? '+' : '') . $fmt2($change)) ?></span> m</dd>
+                                <dd><span data-field="change"><?= $change === null ? '—' : e(($change > 0 ? '+' : '') . $fmt2($change)) ?></span> m</dd>
                             </div>
                             <div>
                                 <dt>Tinggi gelombang</dt>
-                                <dd><span data-field="wave"><?= $r === null ? '—' : e($fmt((float) $r['wave_height_m'])) ?></span> m</dd>
+                                <dd><span data-field="wave"><?= ($r['wave_height_m'] ?? null) === null ? '—' : e($fmt((float) $r['wave_height_m'])) ?></span> m</dd>
                             </div>
                             <div>
                                 <dt>Angin</dt>
-                                <dd><span data-field="wind"><?= $r === null ? '—' : e($fmt((float) $r['wind_kmh'])) ?></span> km/jam</dd>
+                                <dd><span data-field="wind"><?= ($r['wind_kmh'] ?? null) === null ? '—' : e($fmt((float) $r['wind_kmh'])) ?></span> km/jam</dd>
                             </div>
                             <div>
                                 <dt>Ambang</dt>
@@ -99,13 +104,13 @@ function render_tide_page(array $user): void{
                         <a class="weather-detail-link" href="/?page=tide-monitor&amp;code=<?= e(rawurlencode((string) $station['code'])) ?>">Buka monitoring penuh <span aria-hidden="true">↗</span></a>
                         <footer>
                             <span><code><?= e($station['code']) ?></code> · <?= e(number_format((float) $station['latitude'], 5, '.', '')) ?>, <?= e(number_format((float) $station['longitude'], 5, '.', '')) ?></span>
-                            <span>Diamati <b data-field="time"><?= $r === null ? '—' : e($local((string) $r['observed_at'])) ?></b></span>
+                            <span>Diamati <b data-field="time"><?= ($r['observed_at'] ?? null) === null ? '—' : e($local((string) $r['observed_at'])) ?></b></span>
                         </footer>
                     </article>
                 <?php endforeach; ?>
             </div>
         <?php endif; ?>
-        <p class="scope-hint">Status dihitung dari ambang tinggi pasang yang disetujui (cm di Parameter dikonversi ke meter) di Ambang &amp; persetujuan. Data simulasi tidak disimpan. Atur <code>APP_TIDE_FEED_URL</code> ke API JSON sensor (skema: <code>stations[].code, tide_level_m, change_1h_m, wave_height_m, wind_kmh, observed_at</code>) untuk memakai data asli.</p>
+        <p class="scope-hint">Status dihitung dari ambang tinggi pasang yang disetujui (cm di Parameter dikonversi ke meter) di Ambang &amp; persetujuan. Data diambil dari API sensor backend sesuai Endpoint perangkat pada master Sensor (protokol HTTP API).</p>
     </section>
     <?php
 }

@@ -197,3 +197,11 @@ Halaman detail sensor (`?page=sensor-detail&code=`) menampilkan filter tanggal (
 - Saat evaluator membuat kejadian atau mengeskalasi, email diantre ke anggota aktif grup penerima (kanal `email`) lalu dikirim setelah transaksi selesai; gagal dicoba ulang hingga 3 kali. Riwayat ada di tabel `notification_log`, tanpa duplikat per kejadian/tahap/alamat.
 - Email reset password dan undangan juga memakai SMTP bila dikonfigurasi.
 - WhatsApp/SMS belum didukung; tercatat sebagai `skipped`.
+
+## Data live dari backend EWS & penyimpanan ke database
+- Isi `EWS_API_TOKEN` di `.env` (lihat `.env.example`). Alamat API bisa diganti lewat `EWS_SENSOR_API_URL`; respons di-cache `EWS_API_CACHE_SECONDS` detik (default 60) di `storage/cache/` agar backend tidak dipanggil berulang.
+- Setiap lokasi dipetakan ke perangkat backend lewat **Master data → Sensor**: protokol **HTTP API** dan **Endpoint** = ID perangkat (`26WDS..`). Pemetaan 14 lokasi Deli Serdang: `sqlite3 storage/db_ews.sqlite < database/be_device_mapping.sql`. Tanpa pemetaan, kode lokasi dipakai sebagai ID perangkat.
+- Halaman monitoring (cuaca, sungai, pasang surut, tornado) membaca data hari ini langsung dari backend. Bila token/API bermasalah, halaman menampilkan "Sensor tidak tersedia" (tidak ada data simulasi).
+- Simpan ke database: `php bin/sync-ews.php` (cron tiap menit: `* * * * * php /path/bin/sync-ews.php`). Pembacaan baru disimpan ke `sensor_readings` lewat validasi ingest yang sama (duplikat, rentang valid, terlambat), lalu aturan peringatan dievaluasi sehingga kejadian dan notifikasi dibuat otomatis. Opsi `--days=N` mengambil N hari terakhir (maks. 31).
+- Konversi: tinggi air/pasang dari `tinggi_air`/`water_height_mm` (mm) ke satuan sensor; curah hujan backend berupa akumulasi harian sehingga disimpan sebagai intensitas (mm/jam) dari selisih antar-pembacaan; kecepatan angin disimpan apa adanya.
+
