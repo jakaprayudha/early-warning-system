@@ -7,7 +7,9 @@ const AUDIT_EXPORT_MAX = 10000;
 
 function audit_sources(): array
 {
-    return ['access' => 'Konfigurasi & akses', 'hazard' => 'Jenis bahaya', 'event' => 'Penanganan kejadian'];
+    return [
+        'auth' => 'Login & sesi', 'access' => 'Konfigurasi & akses', 'hazard' => 'Jenis bahaya', 'event' => 'Penanganan kejadian',
+    ];
 }
 
 function audit_filters(array $source): array
@@ -26,7 +28,8 @@ function audit_filters(array $source): array
 
 function audit_union_sql(): string
 {
-    return 'SELECT "access" AS source, l.id, l.created_at, l.actor_id, l.action, l.details, l.reason, l.target_user_id AS ref
+    // Aktivitas login/sesi (auth.*) disimpan di access_audit_log, ditampilkan sebagai sumber tersendiri.
+    return 'SELECT IF(l.action LIKE "auth.%", "auth", "access") AS source, l.id, l.created_at, l.actor_id, l.action, l.details, l.reason, l.target_user_id AS ref
             FROM access_audit_log l
             UNION ALL
             SELECT "hazard", h.id, h.created_at, h.actor_id, CONCAT("hazard.", h.action),
@@ -95,7 +98,7 @@ function audit_rows(array $filters, int $limit, int $offset): array
 
 function audit_actions(): array
 {
-    return db()->query('SELECT DISTINCT action FROM (' . audit_union_sql() . ') ORDER BY action')->fetchAll(PDO::FETCH_COLUMN);
+    return db()->query('SELECT DISTINCT a.action FROM (' . audit_union_sql() . ') a ORDER BY a.action')->fetchAll(PDO::FETCH_COLUMN);
 }
 
 function audit_actors(): array
@@ -114,6 +117,7 @@ function audit_action_label(string $action): string
         'user' => 'Pengguna', 'region' => 'Wilayah', 'location' => 'Lokasi', 'sensor' => 'Sensor', 'parameter' => 'Parameter',
         'threshold' => 'Ambang', 'rule' => 'Aturan', 'recipient_group' => 'Kelompok penerima', 'recipient_member' => 'Anggota penerima',
         'integration_token' => 'Token integrasi', 'ingest' => 'Ingest data', 'report' => 'Laporan', 'hazard' => 'Jenis bahaya', 'event' => 'Kejadian',
+        'auth' => 'Akun',
     ];
     $verbs = [
         'created' => 'dibuat', 'updated' => 'diubah', 'deleted' => 'dihapus', 'approved' => 'disetujui', 'pending' => 'diajukan',
@@ -121,6 +125,8 @@ function audit_action_label(string $action): string
         'version_created' => 'versi baru', 'step_added' => 'langkah eskalasi ditambah', 'data_recorded' => 'data dicatat',
         'ingest_config' => 'rentang valid diubah', 'manual' => 'input manual', 'csv' => 'impor CSV', 'exported' => 'diekspor',
         'disable_token' => 'dinonaktifkan', 'enable_token' => 'diaktifkan', 'delete_token' => 'dihapus', 'reset_requested' => 'reset password diminta',
+        'login' => 'berhasil masuk', 'login_failed' => 'gagal masuk', 'logout' => 'keluar', 'signup' => 'mendaftar',
+        'password_reset' => 'password direset lewat email',
     ];
 
     return ($groups[$group] ?? ucfirst($group)) . ($name !== '' ? ' ' . ($verbs[$name] ?? str_replace('_', ' ', $name)) : '');
@@ -129,6 +135,8 @@ function audit_action_label(string $action): string
 function audit_action_tone(string $action): string
 {
     return match (true) {
+        $action === 'auth.login' || $action === 'auth.logout' => 'info',
+        $action === 'auth.login_failed' => 'danger',
         str_contains($action, 'deleted') || str_contains($action, 'delete_token') || str_contains($action, 'rejected') => 'danger',
         str_contains($action, 'created') || str_contains($action, 'approved') => 'good',
         str_contains($action, 'access') || str_contains($action, 'reset') || str_contains($action, 'token') || str_contains($action, 'exported') => 'warn',
@@ -146,6 +154,21 @@ function audit_details_text(string $details): string
     return json_encode($decoded, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: $details;
 }
 
+// Nama pelaku untuk ditampilkan. Percobaan login dengan email yang tidak terdaftar tidak punya
+// pelaku: yang ditampilkan email yang dicoba.
+function audit_actor_text(array $row): string
+{
+    if (($row['actor_name'] ?? null) !== null) {
+        return (string) $row['actor_name'];
+    }
+    if ($row['source'] === 'auth') {
+        $email = json_decode((string) $row['details'], true)['email'] ?? '';
+        return $email !== '' ? 'Tidak dikenal (' . $email . ')' : 'Tidak dikenal';
+    }
+
+    return 'Sistem';
+}
+
 function handle_audit_export(array $user, array $filters): never
 {
     $rows = audit_rows($filters, AUDIT_EXPORT_MAX, 0);
@@ -153,7 +176,7 @@ function handle_audit_export(array $user, array $filters): never
     $generator = (static function () use ($rows): Generator {
         foreach ($rows as $r) {
             yield [
-                gmdate('Y-m-d H:i:s', (int) $r['created_at']), audit_sources()[$r['source']], $r['actor_name'] ?? 'Sistem',
+                gmdate('Y-m-d H:i:s', (int) $r['created_at']), audit_sources()[$r['source']], audit_actor_text($r),
                 $r['action'], audit_action_label($r['action']), $r['reason'], preg_replace('/\s+/', ' ', $r['details']),
             ];
         }

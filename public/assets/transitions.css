@@ -1,6 +1,7 @@
 /* Perpindahan halus antar halaman (View Transitions lintas halaman, tanpa JavaScript).
    Dimuat di halaman masuk/daftar/lupa/reset password (render_page) dan halaman aplikasi
-   bersidebar (render_app_shell_start) di app/views.php. Bagian yang sama di dua halaman
+   bersidebar (render_app_shell_start) di app/views.php, serta halaman monitor EWS
+   (cuaca, sungai, pasang surut, tornado). Bagian yang sama di dua halaman
    (panel merek, sidebar, topbar) tetap diam; hanya isinya yang berganti.
    Browser tanpa dukungan tetap berpindah halaman seperti biasa. */
 html { background: var(--paper); }
@@ -18,6 +19,11 @@ html { background: var(--paper); }
 .app-topbar { view-transition-name: app-topbar; }
 .app-content { view-transition-name: app-content; }
 
+/* Halaman monitor EWS: bar EWS dan daftar stasiun tetap, isi monitor berganti */
+.monitor-body .ews-bar { view-transition-name: ews-bar; }
+.monitor-body .ews-stations { view-transition-name: ews-stations; }
+.monitor-body main.monitor-page { view-transition-name: app-content; }
+
 /* Bagian tetap: tanpa animasi apa pun */
 ::view-transition-group(auth-brand),
 ::view-transition-old(auth-brand),
@@ -31,7 +37,13 @@ html { background: var(--paper); }
 ::view-transition-group(app-sidebar),
 ::view-transition-old(app-sidebar),
 ::view-transition-new(app-sidebar),
-::view-transition-group(app-topbar) { animation: none; }
+::view-transition-group(app-topbar),
+::view-transition-group(ews-bar),
+::view-transition-old(ews-bar),
+::view-transition-new(ews-bar),
+::view-transition-group(ews-stations),
+::view-transition-old(ews-stations),
+::view-transition-new(ews-stations) { animation: none; }
 
 /* Judul di topbar berganti cepat */
 ::view-transition-old(app-topbar) { animation: vt-fade-out .12s ease-in both; }
@@ -55,10 +67,10 @@ html { background: var(--paper); }
     ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
 }
 
-/* Indikator loading saat isi halaman aplikasi sedang diambil (navigasi konten di app.js). */
+/* Indikator loading saat isi halaman aplikasi/monitor sedang diambil (navigasi konten di app.js). */
 .page-progress { position: fixed; z-index: 60; top: 0; left: 0; right: 0; height: 3px; overflow: hidden; opacity: 0; pointer-events: none; transition: opacity .2s; }
 .page-progress::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 40%; border-radius: 0 3px 3px 0; background: linear-gradient(90deg, rgba(32, 184, 154, 0), var(--teal, #20b89a)); animation: page-progress 1.1s ease-in-out infinite; }
 .page-progress.is-active { opacity: 1; }
-.app-content[aria-busy="true"] { cursor: progress; }
+.app-content[aria-busy="true"], .monitor-page[aria-busy="true"] { cursor: progress; }
 @keyframes page-progress { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
 @media (prefers-reduced-motion: reduce) { .page-progress::before { animation: none; width: 100%; opacity: .6; } }

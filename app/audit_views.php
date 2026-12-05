@@ -24,7 +24,7 @@ function render_audit_page(array $user): void
     ];
     ?>
     <div class="hazard-admin">
-        <p class="dashboard-message">Catatan permanen perubahan konfigurasi, akses pengguna, dan penanganan kejadian. Hanya dapat dibaca: tidak ada fitur ubah atau hapus. Waktu ditampilkan dalam UTC.</p>
+        <p class="dashboard-message">Catatan permanen aktivitas login dan sesi, perubahan konfigurasi, akses pengguna, dan penanganan kejadian. Hanya dapat dibaca: tidak ada fitur ubah atau hapus. Waktu ditampilkan dalam UTC.</p>
         <div class="sensor-summary threshold-summary">
             <?php foreach ($stats as $label => $count): ?>
                 <div class="sensor-summary-item approval-tile"><strong><?= number_format($count, 0, ',', '.') ?></strong><span><?= e($label) ?></span></div>
@@ -56,7 +56,7 @@ function render_audit_page(array $user): void
                         <span class="audit-source"><?= e(audit_sources()[$r['source']]) ?></span>
                         <time><?= e(gmdate('d M Y H:i:s', (int) $r['created_at'])) ?></time>
                     </div>
-                    <p class="audit-actor"><strong><?= e($r['actor_name'] ?? 'Sistem') ?></strong><?= $r['actor_email'] !== null ? ' <small>' . e($r['actor_email']) . '</small>' : '' ?></p>
+                    <p class="audit-actor"><strong><?= e(audit_actor_text($r)) ?></strong><?= $r['actor_email'] !== null ? ' <small>' . e($r['actor_email']) . '</small>' : '' ?></p>
                     <?php if ($r['reason'] !== ''): ?><p class="audit-reason">“<?= e($r['reason']) ?>”</p><?php endif; ?>
                     <details class="audit-details"><summary>Detail</summary><pre><?= e(audit_details_text((string) $r['details'])) ?></pre></details>
                 </li>

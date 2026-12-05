@@ -133,6 +133,7 @@ function render_tide_monitor_page(array $station): void{
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <title>Monitoring <?= e($station['name']) ?> · EWS</title>
         <link rel="stylesheet" href="<?= e(asset_url('styles.css')) ?>">
+        <link rel="stylesheet" href="<?= e(asset_url('transitions.css')) ?>">
         <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js" defer></script>
         <script src="<?= e(asset_url('app.js')) ?>" defer></script>
     </head>

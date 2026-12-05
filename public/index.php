@@ -94,6 +94,9 @@ if ($user !== null && $user['status'] !== 'active'
 if ($page === 'logout' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     // Logout selalu berhasil, juga dari tab lama yang token formulirnya sudah kedaluwarsa.
     // Cookie sesi SameSite=Lax tidak ikut terkirim pada POST lintas situs, jadi tidak perlu cek CSRF.
+    if ($user !== null) {
+        record_auth_event((int) $user['id'], 'logout');
+    }
     $_SESSION = [];
     session_regenerate_id(true);
     flash('message', 'Anda telah keluar.');
@@ -1126,6 +1129,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $page !== 'logout') {
                         'created_at' => time(),
                         'status' => 'pending',
                     ]);
+                    record_auth_event((int) db()->lastInsertId(), 'signup', ['email' => $email]);
                     flash(
                         'message',
                         'Pendaftaran berhasil. Akun menunggu persetujuan administrator sebelum dapat digunakan.'
@@ -1147,12 +1151,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $page !== 'logout') {
             );
             $statement->execute(['email' => $email]);
             $account = $statement->fetch();
+            $accountId = $account ? (int) $account['id'] : null;
             if (!$account || !verify_stored_password($password, $account['password_hash'])) {
                 $errors[] = 'Email atau password tidak cocok.';
+                record_auth_event($accountId, 'login_failed', ['email' => $email], $account ? 'Password salah' : 'Email tidak terdaftar');
             } elseif ($account['status'] === 'pending') {
                 $errors[] = 'Akun Anda menunggu persetujuan administrator.';
+                record_auth_event($accountId, 'login_failed', ['email' => $email], 'Akun menunggu persetujuan');
             } elseif ($account['status'] !== 'active') {
                 $errors[] = 'Akun Anda tidak aktif. Hubungi administrator sistem.';
+                record_auth_event($accountId, 'login_failed', ['email' => $email], 'Akun tidak aktif');
             } else {
                 if (preg_match('/^[a-f0-9]{64}$/i', $account['password_hash']) === 1) {
                     upgrade_legacy_password_hash(
@@ -1162,6 +1170,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $page !== 'logout') {
                     );
                 }
                 sign_in((int) $account['id']);
+                record_auth_event((int) $account['id'], 'login', ['email' => $email]);
                 $signedIn = signed_in_user();
                 $next = $_SESSION['after_login'] ?? null;
                 unset($_SESSION['after_login']);

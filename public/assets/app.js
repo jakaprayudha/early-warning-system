@@ -4395,26 +4395,46 @@ if (locationMap) {
 initPage();
 
 // ===== Navigasi konten =====
-// Di halaman aplikasi bersidebar, pindah menu hanya mengganti isi (.app-content), judul di
-// topbar, dan menu aktif; sidebar dan topbar tetap. Halaman diambil lewat fetch dan URL
-// diperbarui (tombol Back/Forward tetap jalan). Selain halaman di APP_PAGES, link biasa
-// dibuka seperti biasa, juga bila sesi habis (dialihkan ke login) atau terjadi kesalahan.
+// Pindah halaman hanya mengganti isinya; kerangka halaman tetap. Ada dua kerangka:
+// - aplikasi bersidebar: sidebar dan topbar tetap, .app-content diganti;
+// - monitor EWS (cuaca, sungai, pasang surut, tornado): bar EWS dan daftar stasiun tetap,
+//   isi monitor diganti.
+// Halaman diambil lewat fetch dan URL diperbarui (tombol Back/Forward tetap jalan). Pindah ke
+// kerangka lain, halaman di luar daftar, sesi habis (dialihkan ke login), atau kesalahan:
+// dibuka seperti biasa (reload penuh).
 (() => {
-    if (!document.querySelector('.app-shell .app-content')) return;
+    const SHELLS = [
+        {
+            name: 'app',
+            root: '.app-shell',
+            content: '.app-content',
+            pages: new Set(['dashboard', 'alerts', 'history', 'admin']),
+            progressParent: '.app-main',
+        },
+        {
+            name: 'monitor',
+            root: 'body.monitor-body:not(.label-body)',
+            content: 'main.monitor-page',
+            pages: new Set(['ews', 'weather-monitor', 'river-monitor', 'tide-monitor', 'tornado-monitor']),
+            progressParent: 'body',
+        },
+    ];
+    const shell = SHELLS.find((s) => document.querySelector(`${s.root} ${s.content}`));
+    if (!shell) return;
+    const contentIn = (doc) => doc.querySelector(`${shell.root} ${shell.content}`);
 
-    const APP_PAGES = new Set(['dashboard', 'alerts', 'history', 'admin']);
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     let controller = null;
     let lastPath = location.pathname + location.search;
 
-    const appUrl = (href) => {
+    const shellUrl = (href) => {
         let url;
         try {
             url = new URL(href, location.href);
         } catch {
             return null;
         }
-        return url.origin === location.origin && url.pathname === '/' && APP_PAGES.has(url.searchParams.get('page') || '')
+        return url.origin === location.origin && url.pathname === '/' && shell.pages.has(url.searchParams.get('page') || '')
             ? url
             : null;
     };
@@ -4422,7 +4442,7 @@ initPage();
     const progress = document.createElement('div');
     progress.className = 'page-progress';
     progress.setAttribute('aria-hidden', 'true');
-    document.querySelector('.app-main')?.prepend(progress);
+    document.querySelector(shell.progressParent)?.prepend(progress);
     let progressTimer = null;
     const setLoading = (loading) => {
         clearTimeout(progressTimer);
@@ -4431,7 +4451,7 @@ initPage();
         } else {
             progress.classList.remove('is-active');
         }
-        document.querySelector('.app-content')?.setAttribute('aria-busy', String(loading));
+        contentIn(document)?.setAttribute('aria-busy', String(loading));
     };
 
     const closeMobileSidebar = () => {
@@ -4439,19 +4459,10 @@ initPage();
         document.querySelector('[data-sidebar-toggle]')?.setAttribute('aria-expanded', 'false');
     };
 
-    const swap = (doc, push, finalUrl) => {
-        const current = document.querySelector('.app-content');
-        const next = doc.querySelector('.app-content');
-        disposePage();
-        current.replaceWith(next);
-        document.title = doc.title;
-
-        const breadcrumb = document.querySelector('.app-topbar .breadcrumb');
-        const nextBreadcrumb = doc.querySelector('.app-topbar .breadcrumb');
-        if (breadcrumb && nextBreadcrumb) breadcrumb.innerHTML = nextBreadcrumb.innerHTML;
-
-        document.querySelectorAll('.app-nav .nav-link').forEach((link) => {
-            const twin = doc.querySelector(`.app-nav .nav-link[href="${CSS.escape(link.getAttribute('href'))}"]`);
+    // Salin status aktif menu dari halaman baru ke menu yang sedang tampil (dicocokkan lewat href).
+    const syncLinks = (doc, selector) => {
+        document.querySelectorAll(selector).forEach((link) => {
+            const twin = doc.querySelector(`${selector}[href="${CSS.escape(link.getAttribute('href'))}"]`);
             if (!twin) return;
             link.className = twin.className;
             link.innerHTML = twin.innerHTML;
@@ -4461,10 +4472,48 @@ initPage();
                 link.removeAttribute('aria-current');
             }
         });
+    };
 
+    const swapApp = (doc) => {
+        contentIn(document).replaceWith(contentIn(doc));
+        const breadcrumb = document.querySelector('.app-topbar .breadcrumb');
+        const nextBreadcrumb = doc.querySelector('.app-topbar .breadcrumb');
+        if (breadcrumb && nextBreadcrumb) breadcrumb.innerHTML = nextBreadcrumb.innerHTML;
+        syncLinks(doc, '.app-nav .nav-link');
+    };
+
+    // Bar EWS dan daftar stasiun ada di dalam <main>. Bila isinya (daftar link) sama, elemen yang
+    // sedang tampil dipakai lagi (posisi gulir tetap) dan hanya status aktifnya disamakan; bila
+    // berbeda (mis. pindah jenis EWS dengan daftar stasiun lain), dipakai yang baru.
+    const hrefsOf = (node) => [...node.querySelectorAll('a[href]')].map((a) => a.getAttribute('href')).join('\n');
+    const swapMonitor = (doc) => {
+        const current = contentIn(document);
+        const next = contentIn(doc);
+        ['.ews-bar', '.ews-stations'].forEach((selector) => {
+            const live = current.querySelector(`:scope > ${selector}`);
+            const incoming = next.querySelector(`:scope > ${selector}`);
+            if (!live || !incoming || hrefsOf(live) !== hrefsOf(incoming)) return;
+            const incomingLinks = incoming.querySelectorAll('a[href]');
+            live.querySelectorAll('a[href]').forEach((link, index) => {
+                link.className = incomingLinks[index].className;
+                link.innerHTML = incomingLinks[index].innerHTML;
+            });
+            incoming.replaceWith(live);
+        });
+        current.replaceWith(next);
+    };
+
+    const swap = (doc, push, finalUrl) => {
+        disposePage();
+        if (shell.name === 'app') {
+            swapApp(doc);
+        } else {
+            swapMonitor(doc);
+        }
+        document.title = doc.title;
         if (push) window.scrollTo(0, 0);
         initPage();
-        const heading = next.querySelector('h1');
+        const heading = contentIn(document).querySelector('h1');
         if (heading) {
             heading.setAttribute('tabindex', '-1');
             heading.focus({ preventScroll: true });
@@ -4473,7 +4522,7 @@ initPage();
     };
 
     const navigate = async (href, { push = true } = {}) => {
-        const url = appUrl(href);
+        const url = shellUrl(href);
         if (!url) {
             location.href = href;
             return;
@@ -4492,13 +4541,13 @@ initPage();
             const finalUrl = new URL(response.url);
             finalUrl.hash = url.hash;
             const type = response.headers.get('Content-Type') || '';
-            if (!response.ok || !type.includes('text/html') || !appUrl(finalUrl.href)) {
+            if (!response.ok || !type.includes('text/html') || !shellUrl(finalUrl.href)) {
                 location.href = finalUrl.href;
                 return;
             }
             const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
             if (signal.aborted) return;
-            if (!doc.querySelector('.app-shell .app-content')) {
+            if (!contentIn(doc)) {
                 location.href = finalUrl.href;
                 return;
             }
@@ -4506,7 +4555,10 @@ initPage();
             lastPath = location.pathname + location.search;
             const run = () => swap(doc, push, finalUrl);
             if (document.startViewTransition && !reduceMotion.matches && !document.hidden) {
-                await document.startViewTransition(run).updateCallbackDone;
+                const transition = document.startViewTransition(run);
+                transition.ready.catch(() => {});
+                transition.finished.catch(() => {});
+                await transition.updateCallbackDone;
             } else {
                 run();
             }
@@ -4526,21 +4578,20 @@ initPage();
         if (link.target && link.target !== '_self') return;
         const href = link.getAttribute('href');
         if (href.startsWith('#')) return;
-        const url = appUrl(link.href);
+        const url = shellUrl(link.href);
         if (!url) return;
         if (url.href.split('#')[0] === location.href.split('#')[0] && url.hash) return;
         event.preventDefault();
         navigate(url.href);
     });
 
-    // Formulir GET (filter, pencarian) di halaman aplikasi juga cukup mengganti isi.
-    // Formulir POST tetap dikirim seperti biasa.
+    // Formulir GET (filter, pencarian) juga cukup mengganti isi. Formulir POST dikirim seperti biasa.
     document.addEventListener('submit', (event) => {
         const form = event.target;
         if (event.defaultPrevented || !(form instanceof HTMLFormElement)) return;
         if ((form.getAttribute('method') || 'get').toLowerCase() !== 'get') return;
         if (form.target && form.target !== '_self') return;
-        const url = appUrl(form.action || location.href);
+        const url = shellUrl(form.action || location.href);
         if (!url) return;
         event.preventDefault();
         url.search = new URLSearchParams(new FormData(form, event.submitter)).toString();
@@ -4551,7 +4602,7 @@ initPage();
         const path = location.pathname + location.search;
         if (path === lastPath) return; // hanya #anchor yang berubah
         lastPath = path;
-        if (appUrl(location.href)) {
+        if (shellUrl(location.href)) {
             navigate(location.href, { push: false });
         } else {
             location.reload();
