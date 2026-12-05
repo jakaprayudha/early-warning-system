@@ -28,6 +28,8 @@ require dirname(__DIR__) . '/app/audit.php';
 require dirname(__DIR__) . '/app/audit_views.php';
 require_once dirname(__DIR__) . '/app/settings.php';
 require dirname(__DIR__) . '/app/settings_views.php';
+require_once dirname(__DIR__) . '/app/whatsapp.php';
+require dirname(__DIR__) . '/app/whatsapp_views.php';
 require dirname(__DIR__) . '/app/email_alerts.php';
 require dirname(__DIR__) . '/app/email_alerts_views.php';
 require dirname(__DIR__) . '/app/weather.php';
@@ -60,6 +62,7 @@ $allowedPages = [
     'alerts',
     'history',
     'api-ingest',
+    'wa-webhook',
     'api-weather-feed',
     'weather-monitor',
     'ews',
@@ -82,6 +85,9 @@ if (!is_string($page) || !in_array($page, $allowedPages, true)) {
 }
 if ($page === 'api-ingest') {
     handle_api_ingest();
+}
+if ($page === 'wa-webhook') {
+    handle_wa_webhook();
 }
 if ($page === 'logout' && $_SERVER['REQUEST_METHOD'] !== 'POST') {
     redirect_to('/?page=login');
@@ -750,14 +756,47 @@ if ($page === 'dashboard'
             }
             record_settings_event($actorId, 'notify_tested', ['to' => $to, 'kind' => $kind, 'hazard' => $hazard, 'ok' => true]);
             flash('message', 'Contoh email terkirim ke ' . $to . '.');
+        } elseif ($action === 'test_wa') {
+            $kind = post_value('kind');
+            $hazard = post_value('hazard');
+            if (!in_array($kind, ['up', 'down', 'normal', 'offline', 'online', 'digest'], true) || !isset(email_alert_hazards()[$hazard])) {
+                throw new InvalidArgumentException('Pilihan contoh pesan tidak valid.');
+            }
+            $to = wa_normalize_target(post_value('wa_to'), wa_settings()['country_code']);
+            if ($to === null) {
+                throw new InvalidArgumentException('Isi nomor WA tujuan yang valid, mis. 0812xxxxxxx.');
+            }
+            $sample = email_alert_sample($kind, $hazard, email_alert_config());
+            $now = time();
+            $batch = 'test:' . $now . ':' . bin2hex(random_bytes(4));
+            wa_queue($batch, 'test', $kind === 'digest' ? null : $hazard, null, null, [$to => (string) $user['name']], "*[CONTOH]*\n" . $sample['wa'], $now, $actorId);
+            wa_deliver_batch($batch, wa_settings());
+            $failed = db()->prepare("SELECT error FROM wa_outbox WHERE batch_key = ? AND status <> 'sent'");
+            $failed->execute([$batch]);
+            $sendError = $failed->fetchColumn();
+            record_settings_event($actorId, 'notify_tested', ['to' => wa_mask($to), 'channel' => 'whatsapp', 'kind' => $kind, 'hazard' => $hazard, 'ok' => $sendError === false]);
+            if ($sendError !== false) {
+                throw new RuntimeException('Contoh WA gagal dikirim: ' . $sendError);
+            }
+            flash('message', 'Contoh WhatsApp dikirim ke ' . wa_mask($to) . '.');
         } elseif ($action === 'save') {
             $config = email_alert_config_from_post($_POST);
             save_email_alert_config($config, $actorId);
             $recipients = 0;
             foreach ($config['hazards'] as $h) {
-                $recipients += $h['enabled'] ? count(email_alert_recipients($h)) : 0;
+                if ($h['enabled']) {
+                    $recipients += ($config['email_enabled'] ? count(email_alert_recipients($h)) : 0) + ($config['wa_enabled'] ? count(wa_alert_recipients($h)) : 0);
+                }
             }
-            flash('message', 'Pengaturan notifikasi disimpan.' . ($config['enabled'] && $recipients === 0 ? ' Perhatian: belum ada penerima, jadi belum ada email yang terkirim.' : ''));
+            $warning = '';
+            if ($config['enabled'] && !$config['email_enabled'] && !$config['wa_enabled']) {
+                $warning = ' Perhatian: tidak ada kanal yang dipilih (email / WhatsApp).';
+            } elseif ($config['enabled'] && $recipients === 0) {
+                $warning = ' Perhatian: belum ada penerima, jadi belum ada pesan yang terkirim.';
+            } elseif ($config['wa_enabled'] && !wa_configured()) {
+                $warning = ' Perhatian: token Fonnte belum diatur di menu Integrasi WhatsApp.';
+            }
+            flash('message', 'Pengaturan notifikasi disimpan.' . $warning);
         } else {
             throw new InvalidArgumentException('Aksi tidak dikenal.');
         }
@@ -770,6 +809,89 @@ if ($page === 'dashboard'
         flash('error', $error->getMessage());
     }
     redirect_to('/?page=dashboard&section=notifications');
+}
+if ($page === 'dashboard'
+    && ($_GET['section'] ?? '') === 'whatsapp'
+    && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (!user_has_permission($user, 'manage_access')) {
+        http_response_code(403);
+        render_access_denied();
+        exit;
+    }
+    if (!csrf_is_valid()) {
+        flash('error', 'Sesi formulir tidak valid. Muat ulang halaman lalu coba lagi.');
+        redirect_to('/?page=dashboard&section=whatsapp');
+    }
+    $actorId = (int) $user['id'];
+    try {
+        $action = post_value('action');
+        if ($action === 'save') {
+            wa_save_settings($_POST, $actorId);
+            $device = null;
+            try {
+                $device = fonnte_device();
+            } catch (Throwable $deviceError) {
+                flash('error', 'Token disimpan, tetapi Fonnte menolak: ' . $deviceError->getMessage());
+            }
+            if ($device !== null) {
+                flash('message', 'Koneksi Fonnte disimpan. Perangkat ' . ($device['device'] !== '' ? '+' . $device['device'] . ' ' : '')
+                    . ($device['connected'] ? 'terhubung — kirim pesan uji untuk memastikan.' : 'belum terhubung: scan QR di dashboard Fonnte.'));
+            }
+        } elseif ($action === 'test') {
+            $settings = wa_settings();
+            $to = wa_normalize_target(post_value('to'), $settings['country_code']);
+            if ($to === null) {
+                throw new InvalidArgumentException('Nomor tujuan tidak valid, mis. 0812xxxxxxx.');
+            }
+            $now = time();
+            $batch = 'test:' . $now . ':' . bin2hex(random_bytes(4));
+            wa_queue($batch, 'test', null, null, null, [$to => ''], "✅ *Pesan uji Early Warning System*\n\nIntegrasi WhatsApp (Fonnte) berhasil.\nDikirim oleh: " . $user['name'] . "\nWaktu: " . email_alert_time($now), $now, $actorId);
+            wa_deliver_batch($batch, $settings);
+            $failed = db()->prepare("SELECT error FROM wa_outbox WHERE batch_key = ? AND status <> 'sent'");
+            $failed->execute([$batch]);
+            $sendError = $failed->fetchColumn();
+            record_settings_event($actorId, 'wa_tested', ['to' => wa_mask($to), 'ok' => $sendError === false] + ($sendError === false ? [] : ['error' => (string) $sendError]));
+            if ($sendError !== false) {
+                throw new RuntimeException('Pesan uji gagal: ' . $sendError);
+            }
+            flash('message', 'Pesan uji dikirim ke ' . wa_mask($to) . '. Fonnte mengantrekan pesan; biasanya masuk dalam beberapa detik.');
+        } elseif ($action === 'blast') {
+            $settings = wa_settings();
+            if ($settings['token'] === '') {
+                throw new InvalidArgumentException('Atur token Fonnte terlebih dahulu.');
+            }
+            $targets = wa_group_targets(array_map('intval', (array) ($_POST['groups'] ?? [])), $settings['country_code']);
+            foreach (wa_parse_targets(post_value('numbers'), $settings['country_code'], WA_MAX_BLAST) as $target) {
+                $targets[$target] ??= '';
+            }
+            [$queued, $sent, $failedCount] = wa_blast($targets, (string) ($_POST['message'] ?? ''), $actorId);
+            if ($sent === 0) {
+                $error = db()->prepare("SELECT error FROM wa_outbox WHERE kind = 'blast' AND created_by = ? AND error <> '' ORDER BY id DESC LIMIT 1");
+                $error->execute([$actorId]);
+                throw new RuntimeException('Blast gagal dikirim: ' . ($error->fetchColumn() ?: 'tidak diketahui') . '. Pesan yang belum terkirim dicoba ulang otomatis.');
+            }
+            flash('message', 'Blast diteruskan ke Fonnte untuk ' . $sent . ' nomor' . ($failedCount > 0 ? ' (' . $failedCount . ' belum terkirim)' : '') . '. Pesan dikirim bertahap sesuai jeda antarpesan.');
+        } elseif ($action === 'bot') {
+            wa_save_bot_settings($_POST, $actorId);
+            flash('message', 'Pengaturan bot disimpan.' . (($_POST['bot_enabled'] ?? '') === '1' ? ' Pastikan URL webhook sudah dipasang di Fonnte.' : ''));
+        } elseif ($action === 'regenerate') {
+            wa_save_bot_settings([], $actorId, true);
+            flash('message', 'URL webhook baru dibuat. Ganti URL webhook di Fonnte dengan yang baru.');
+        } elseif ($action === 'clear') {
+            wa_clear_settings($actorId);
+            flash('message', 'Integrasi WhatsApp dihapus.');
+        } else {
+            throw new InvalidArgumentException('Aksi tidak dikenal.');
+        }
+    } catch (PDOException $error) {
+        if (!settings_table_missing($error)) {
+            throw $error;
+        }
+        flash('error', 'Tabel WhatsApp belum ada. Jalankan migrasi: php bin/migrate.php');
+    } catch (InvalidArgumentException | RuntimeException $error) {
+        flash('error', $error->getMessage());
+    }
+    redirect_to('/?page=dashboard&section=whatsapp');
 }
 if ($page === 'dashboard'
     && ($_GET['section'] ?? '') === 'email'

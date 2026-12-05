@@ -77,6 +77,46 @@ document.querySelectorAll('[data-mail-secure]').forEach((select) => {
     });
 });
 
+// Integrasi WhatsApp: template blast, penghitung karakter, salin URL webhook.
+document.querySelectorAll('[data-wa-message]').forEach((textarea) => {
+    const counter = textarea.parentElement?.querySelector('[data-wa-counter]');
+    const template = textarea.form?.querySelector('[data-wa-template]');
+    const max = Number(textarea.getAttribute('maxlength')) || 4000;
+    const update = () => {
+        if (!counter) return;
+        counter.textContent = `${textarea.value.length} / ${max}`;
+        counter.classList.toggle('over', textarea.value.length > max * 0.9);
+    };
+    textarea.addEventListener('input', update);
+    template?.addEventListener('change', () => {
+        const text = template.selectedOptions[0]?.dataset.text;
+        if (!text) return;
+        if (textarea.value.trim() !== '' && !window.confirm('Ganti isi pesan dengan template?')) {
+            template.value = '';
+            return;
+        }
+        textarea.value = text;
+        update();
+        textarea.focus();
+    });
+    update();
+});
+document.querySelectorAll('[data-copy-button]').forEach((button) => {
+    button.addEventListener('click', async () => {
+        const source = button.parentElement?.querySelector('[data-copy-source]');
+        if (!source) return;
+        try {
+            await navigator.clipboard.writeText(source.value);
+        } catch {
+            source.select();
+            document.execCommand('copy');
+        }
+        const label = button.textContent;
+        button.textContent = 'Tersalin ✓';
+        setTimeout(() => { button.textContent = label; }, 1600);
+    });
+});
+
 const locationMap = document.querySelector('[data-location-map]');
 if (locationMap) {
     const points = JSON.parse(locationMap.dataset.points || '[]');

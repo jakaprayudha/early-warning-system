@@ -1493,3 +1493,22 @@ body.lp-sim-open { overflow: hidden; }
 .smtp-guide-grid ol { margin: 0; padding-left: 18px; color: #536671; font-size: 11px; line-height: 1.7; }
 .smtp-guide-grid p { color: #6b7b80; font-size: 11px; line-height: 1.6; }
 @media (max-width: 900px) { .smtp-guide-grid { grid-template-columns: 1fr; } }
+
+/* Integrasi WhatsApp & kanal notifikasi */
+.notify-channels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
+.notify-channels label { display: flex; align-items: flex-start; gap: 10px; margin: 0; padding: 11px 13px; border: 1px solid #e3ebe8; border-radius: 8px; background: #f9fbfa; cursor: pointer; }
+.notify-channels label:has(input:checked) { border-color: #9fd8c4; background: #edf8f2; }
+.notify-channels input { width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--teal-dark); }
+.notify-channels strong { display: block; color: #17352d; font-size: 12px; }
+.notify-channels small { display: block; margin-top: 3px; color: #6b7b80; font-size: 11px; }
+.wa-blast-form .notify-groups, .wa-blast-form .hazard-description, .wa-blast-form .hazard-form-actions { grid-column: 1 / -1; }
+.wa-blast-form textarea[data-wa-message] { font-family: inherit; line-height: 1.5; }
+.wa-counter { display: block; margin-top: 4px; color: #8a979d; font-size: 10px; text-align: right; }
+.wa-counter.over { color: #a13e3a; }
+.wa-webhook { display: grid; gap: 8px; margin-top: 4px; padding: 12px 14px; border-radius: 8px; background: #f7faf9; }
+.wa-webhook form { margin: 0; }
+.wa-webhook-row { display: flex; gap: 8px; }
+.wa-webhook-row input { flex: 1 1 auto; min-width: 0; margin: 0; font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.notify-history td.wa-preview { max-width: 360px; color: #536671; font-size: 11px; }
+.notify-history td small { display: block; color: #8a979d; font-size: 10px; }
+@media (max-width: 720px) { .notify-channels { grid-template-columns: 1fr; } }
