@@ -24,6 +24,13 @@ function user_assigned_ews(array $user): array
     if ($user['role'] === 'system_admin') {
         return [];
     }
+    // Akun titik EWS: jenis EWS mengikuti titik yang ditetapkan.
+    $points = function_exists('user_location_ids') ? user_location_ids($user) : null;
+    if ($points !== null) {
+        $types = user_point_ews_types($points);
+
+        return $types === [] ? ['__none__'] : $types;
+    }
     $stmt = db()->prepare('SELECT ews_code FROM user_ews WHERE user_id = ?');
     $stmt->execute([(int) $user['id']]);
     $assigned = $stmt->fetchAll(PDO::FETCH_COLUMN);
@@ -36,6 +43,9 @@ function user_can_view_ews(array $user, string $type): bool
     if (!isset(ews_types()[$type])) {
         return false;
     }
+    if (function_exists('user_is_point_restricted') && user_is_point_restricted($user)) {
+        return in_array($type, user_assigned_ews($user), true);
+    }
     $assigned = user_assigned_ews($user);
 
     return $assigned === [] || in_array($type, $assigned, true);
@@ -45,6 +55,9 @@ function user_can_view_ews(array $user, string $type): bool
 function ews_landing_url(array $user): string
 {
     $assigned = user_assigned_ews($user);
+    if ($assigned === ['__none__']) {
+        return '/?page=dashboard&section=security';
+    }
 
     return $assigned === [] ? '/?page=dashboard' : '/?page=ews&type=' . $assigned[0];
 }
@@ -100,6 +113,9 @@ function handle_ews_home(array $user): never
     $type = is_string($_GET['type'] ?? null) ? $_GET['type'] : '';
     if (!user_can_view_ews($user, $type)) {
         $assigned = user_assigned_ews($user);
+        if ($assigned === ['__none__']) {
+            redirect_to(ews_landing_url($user));
+        }
         if ($assigned === []) {
             http_response_code(404);
             render_access_denied();
@@ -123,8 +139,9 @@ function render_ews_bar(string $type, string $currentCode): void
         return;
     }
     $types = ews_types();
-    $assigned = user_assigned_ews($user);
+    $assigned = array_values(array_filter(user_assigned_ews($user), static fn(string $code): bool => isset($types[$code])));
     $tabs = $assigned === [] ? array_keys($types) : $assigned;
+    $pointUser = function_exists('user_is_point_restricted') && user_is_point_restricted($user);
     $stations = ews_stations_for($user, $type);
     ?>
     <nav class="ews-bar" aria-label="Navigasi EWS">
@@ -134,7 +151,12 @@ function render_ews_bar(string $type, string $currentCode): void
             <?php endforeach; ?>
         </div>
         <div class="ews-account">
-            <a href="/?page=dashboard">Dashboard</a>
+            <?php if ($pointUser): ?>
+                <a href="/?page=map">Peta</a>
+                <a href="/?page=dashboard&amp;section=security">Akun saya</a>
+            <?php else: ?>
+                <a href="/?page=dashboard">Dashboard</a>
+            <?php endif; ?>
             <span><?= e($user['name']) ?></span>
             <form method="post" action="/?page=logout">
                 <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">

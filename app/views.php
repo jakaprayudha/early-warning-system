@@ -45,6 +45,37 @@ function render_page(
             <p class="switch">Belum memiliki akun? <a href="/?page=signup">Daftar sekarang</a></p>
         HTML;
     } elseif ($page === 'signup') {
+        $accountType = (string) ($old['account_type'] ?? 'general');
+        $typeOptions = '';
+        foreach (account_types() as $typeKey => $typeLabel) {
+            $typeOptions .= '<label class="account-type-option"><input type="radio" name="account_type" value="' . e($typeKey) . '" data-account-type'
+                . ($accountType === $typeKey ? ' checked' : '') . '><span><strong>' . e($typeLabel) . '</strong><small>'
+                . e(['general' => 'Akses mengikuti wilayah yang ditetapkan admin', 'village' => 'Kepala desa, sekdes, kasi, kadus — pantau titik EWS desa', 'field' => 'Petugas BPBD / relawan di lokasi EWS'][$typeKey])
+                . '</small></span></label>';
+        }
+        $chosen = array_map('intval', (array) ($old['location_ids'] ?? []));
+        $pointHtml = '';
+        try {
+            $catalog = ews_point_catalog();
+        } catch (Throwable) {
+            $catalog = [];
+        }
+        foreach ($catalog as $ewsType => $points) {
+            if ($points === []) {
+                continue;
+            }
+            $pointHtml .= '<fieldset class="point-group"><legend>' . e(ews_types()[$ewsType]['label']) . '</legend>';
+            foreach ($points as $point) {
+                $pointHtml .= '<label class="point-option"><input type="checkbox" name="location_ids[]" value="' . (int) $point['id'] . '"'
+                    . (in_array((int) $point['id'], $chosen, true) ? ' checked' : '') . '><span>' . e((string) $point['name'])
+                    . '<small>' . e((string) $point['region_name']) . '</small></span></label>';
+            }
+            $pointHtml .= '</fieldset>';
+        }
+        $phone = e((string) ($old['phone'] ?? ''));
+        $organization = e((string) ($old['organization'] ?? ''));
+        $position = e((string) ($old['position'] ?? ''));
+        $fieldHidden = $accountType === 'general' ? ' hidden' : '';
         $form = <<<HTML
             <form method="post" action="/?page=signup">
                 <input type="hidden" name="csrf_token" value="{$csrf}">
@@ -56,6 +87,19 @@ function render_page(
                 <input id="password" name="password" type="password" autocomplete="new-password" minlength="12" placeholder="Minimal 12 karakter" required>
                 <label for="password_confirmation">Ulangi password</label>
                 <input id="password_confirmation" name="password_confirmation" type="password" autocomplete="new-password" minlength="12" placeholder="Masukkan kembali password" required>
+                <p class="signup-label">Daftar sebagai</p>
+                <div class="account-types">{$typeOptions}</div>
+                <div class="field-registration" data-field-registration{$fieldHidden}>
+                    <label for="phone">No. HP / WhatsApp</label>
+                    <input id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" value="{$phone}" maxlength="20" placeholder="0812xxxxxxx">
+                    <label for="organization">Desa / instansi</label>
+                    <input id="organization" name="organization" type="text" value="{$organization}" maxlength="160" placeholder="Contoh: Desa Naga Timbul, Kec. Tanjung Morawa">
+                    <label for="position">Jabatan</label>
+                    <input id="position" name="position" type="text" value="{$position}" maxlength="120" placeholder="Contoh: Kepala Dusun II">
+                    <p class="signup-label">Titik EWS yang dipantau <small>boleh lebih dari satu</small></p>
+                    <div class="point-picker">{$pointHtml}</div>
+                    <p class="signup-hint">Setelah disetujui admin, akun ini hanya dapat membuka titik EWS yang dipilih.</p>
+                </div>
                 <button type="submit">Buat akun <span aria-hidden="true">→</span></button>
             </form>
             <p class="switch">Sudah memiliki akun? <a href="/?page=login">Masuk</a></p>
@@ -294,7 +338,9 @@ function dashboard_sections(array $user): array
     return array_filter(
         $sections,
         static fn (string $key): bool => ($admin || user_has_permission($user, $sections[$key]['permission']))
-            && (!isset(ews_types()[$key]) || user_can_view_ews($user, $key)),
+            && (!isset(ews_types()[$key]) || user_can_view_ews($user, $key))
+            // Akun titik EWS hanya melihat halaman EWS-nya dan Keamanan akun.
+            && (!user_is_point_restricted($user) || isset(ews_types()[$key]) || $key === 'security'),
         ARRAY_FILTER_USE_KEY
     );
 }
@@ -1195,6 +1241,39 @@ function render_access_denied(): void
     <?php
 }
 
+// Pilihan titik EWS (perangkat desa / petugas lapangan), dikelompokkan per jenis EWS.
+function render_point_picker(array $catalog, array $chosen, string $legend, string $hint): void
+{
+    ?>
+    <fieldset class="region-picker point-admin-picker hazard-description">
+        <legend><?= e($legend) ?></legend>
+        <?php foreach ($catalog as $ewsType => $points): if ($points === []) { continue; } ?>
+            <p class="point-admin-type"><?= e(ews_types()[$ewsType]['label']) ?></p>
+            <div class="region-options">
+                <?php foreach ($points as $point): ?>
+                    <label class="region-option"><input type="checkbox" name="location_ids[]" value="<?= (int) $point['id'] ?>" <?= in_array((int) $point['id'], $chosen, true) ? 'checked' : '' ?>>
+                        <span><?= e((string) $point['name']) ?><?= (int) $point['is_active'] === 1 ? '' : ' (nonaktif)' ?> <small><?= e((string) $point['region_name']) ?></small></span></label>
+                <?php endforeach; ?>
+            </div>
+        <?php endforeach; ?>
+        <p class="scope-hint"><?= e($hint) ?></p>
+    </fieldset>
+    <?php
+}
+
+function render_profile_fields(array $profile): void
+{
+    $type = (string) ($profile['account_type'] ?? 'general');
+    ?>
+    <div class="profile-fields">
+        <label>Jenis akun<select name="account_type"><?php foreach (account_types() as $key => $label): ?><option value="<?= e($key) ?>" <?= $type === $key ? 'selected' : '' ?>><?= e($label) ?></option><?php endforeach; ?></select></label>
+        <label>No. HP / WhatsApp<input name="phone" maxlength="20" value="<?= e((string) ($profile['phone'] ?? '')) ?>" placeholder="0812xxxxxxx"></label>
+        <label>Desa / instansi<input name="organization" maxlength="160" value="<?= e((string) ($profile['organization'] ?? '')) ?>"></label>
+        <label>Jabatan<input name="position" maxlength="120" value="<?= e((string) ($profile['position'] ?? '')) ?>"></label>
+    </div>
+    <?php
+}
+
 function render_admin_page(
     array $admin,
     array $users,
@@ -1207,6 +1286,10 @@ function render_admin_page(
     $csrf = e(csrf_token());
     $regionDepths = [];
     $ewsByUser = user_ews_map();
+    $pointsByUser = user_locations_map();
+    $profiles = user_profiles_map();
+    $pointCatalog = ews_point_catalog(false);
+    $pointNames = ews_point_names();
     $superAdminId = super_admin_id();
     $regionsById = [];
     foreach ($regions as $region) {
@@ -1275,6 +1358,8 @@ function render_admin_page(
                             <?php endforeach; ?>
                         </div>
                     </fieldset>
+                    <?php render_point_picker($pointCatalog, [], 'Titik EWS (untuk perangkat desa / petugas lapangan)', 'Bila dipilih, akun hanya dapat membuka titik EWS ini (wilayah tidak wajib). Kosongkan untuk akses berdasarkan wilayah.'); ?>
+                    <?php render_profile_fields(['account_type' => 'general']); ?>
                     <label>Password (opsional, min. 12 karakter)<input name="password" type="password" minlength="12" maxlength="200" autocomplete="new-password" placeholder="Kosongkan untuk kirim undangan email"></label>
                     <label class="hazard-reason">Alasan<input name="reason" maxlength="500" required></label>
                     <button class="save-button" type="submit">Buat akun</button>
@@ -1305,11 +1390,16 @@ function render_admin_page(
                                 <div>
                                     <strong><?= e($managedUser['name']) ?><?= $isSelf ? ' (Anda)' : '' ?></strong>
                                     <p><?= e($managedUser['email']) ?> · <?= e($roles[$managedUser['role']] ?? $managedUser['role']) ?></p>
+                                    <?php $profile = $profiles[$uid] ?? null; if ($profile !== null && ($profile['account_type'] !== 'general' || $profile['organization'] !== '' || $profile['phone'] !== '')): ?>
+                                        <p class="user-profile-line"><?= e(account_types()[$profile['account_type']] ?? $profile['account_type']) ?><?= $profile['organization'] !== '' ? ' · ' . e($profile['organization']) : '' ?><?= $profile['position'] !== '' ? ' · ' . e($profile['position']) : '' ?><?= $profile['phone'] !== '' ? ' · ☎ ' . e($profile['phone']) : '' ?></p>
+                                    <?php endif; ?>
                                 </div>
                                 <span class="status-badge status-<?= e($managedUser['status']) ?>"><?= e($statuses[$managedUser['status']] ?? $managedUser['status']) ?></span>
                             </div>
                             <div class="scope-chips">
+                                <?php $userPoints = $pointsByUser[$uid] ?? []; ?>
                                 <?php if ($managedUser['role'] === 'system_admin'): ?><span class="chip-unit">Seluruh wilayah</span>
+                                <?php elseif ($userPoints !== []): foreach ($userPoints as $pid): ?><span class="chip-unit chip-point">📍 <?= e($pointNames[$pid] ?? ('#' . $pid)) ?></span><?php endforeach; ?>
                                 <?php elseif ($managedUser['region_ids'] === []): ?><span class="warn-chip">Belum ada wilayah</span>
                                 <?php else: foreach ($managedUser['region_ids'] as $rid): if (isset($regionsById[$rid])): ?><span class="chip-unit"><?= e($regionsById[$rid]['name']) ?></span><?php endif; endforeach; endif; ?>
                                 <?php if ($managedUser['role'] !== 'system_admin'): foreach ($ewsByUser[$uid] ?? [] as $ewsCode): ?><span class="chip-unit chip-ews"><?= e(ews_labels()[$ewsCode]) ?></span><?php endforeach; endif; ?>
@@ -1355,6 +1445,8 @@ function render_admin_page(
                                         </div>
                                         <p class="scope-hint">Pengguna langsung masuk ke halaman EWS pertama yang ditetapkan. Kosongkan untuk akses ke semua EWS.</p>
                                     </fieldset>
+                                    <?php render_point_picker($pointCatalog, $userPoints, 'Titik EWS (perangkat desa / petugas lapangan)', 'Bila ada titik dipilih, akun hanya dapat membuka titik-titik ini — cakupan wilayah dan pilihan EWS di atas diabaikan. Kosongkan untuk akses berdasarkan wilayah.'); ?>
+                                    <?php render_profile_fields($profiles[$uid] ?? ['account_type' => 'general']); ?>
                                     <div class="user-save-row">
                                         <label class="reason-field">Alasan perubahan
                                             <input type="text" name="reason" maxlength="500" placeholder="Contoh: persetujuan akses wilayah pilot" required>

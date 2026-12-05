@@ -65,6 +65,20 @@ document.querySelectorAll('form').forEach((form) => {
     confirmation.addEventListener('input', validatePasswords);
 });
 
+// Daftar: bagian perangkat desa / petugas lapangan muncul sesuai jenis akun.
+document.querySelectorAll('[data-field-registration]').forEach((section) => {
+    const form = section.closest('form');
+    const radios = form ? form.querySelectorAll('[data-account-type]') : [];
+    const sync = () => {
+        const selected = form.querySelector('[data-account-type]:checked');
+        const field = selected && selected.value !== 'general';
+        section.hidden = !field;
+        section.querySelectorAll('#phone, #organization').forEach((input) => { input.required = field; });
+    };
+    radios.forEach((radio) => radio.addEventListener('change', sync));
+    sync();
+});
+
 // Login: lokasi GPS opsional untuk catatan keamanan (hanya di HTTPS dan bila pengguna setuju).
 document.querySelectorAll('[data-geo-consent]').forEach((label) => {
     const form = label.closest('form');

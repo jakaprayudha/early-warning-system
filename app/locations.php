@@ -220,13 +220,22 @@ function delete_region(array $user, int $regionId, string $reason): void
 
 function list_monitoring_locations(array $user, array $filters = []): array
 {
-    $ids = array_map(static fn(array $region): int => (int) $region['id'], user_regions($user));
-    if ($ids === []) {
-        return [];
+    // Akun titik EWS (perangkat desa / petugas lapangan): hanya titik yang ditetapkan.
+    $points = function_exists('user_location_ids') ? user_location_ids($user) : null;
+    if ($points !== null) {
+        $ids = array_map('intval', array_column(db()->query(
+            'SELECT DISTINCT region_id FROM monitoring_locations WHERE id IN (' . implode(',', $points) . ')'
+        )->fetchAll(), 'region_id'));
+        $where = ['monitoring_locations.id IN (' . implode(',', array_fill(0, count($points), '?')) . ')'];
+        $params = $points;
+    } else {
+        $ids = array_map(static fn(array $region): int => (int) $region['id'], user_regions($user));
+        if ($ids === []) {
+            return [];
+        }
+        $where = ['monitoring_locations.region_id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')'];
+        $params = $ids;
     }
-    $placeholders = implode(',', array_fill(0, count($ids), '?'));
-    $where = ["monitoring_locations.region_id IN ($placeholders)"];
-    $params = $ids;
     $regionFilter = (int) ($filters['region_id'] ?? 0);
     if ($regionFilter > 0) {
         $subtree = array_values(array_intersect(region_descendant_ids($regionFilter), $ids));

@@ -1544,3 +1544,29 @@ a.account-copy:hover strong { color: var(--teal-dark); }
 .session-filters select, .session-filters input:not([type=hidden]) { display: block; width: 100%; height: 38px; margin: 0; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; outline: none; background: #fff; color: var(--ink); font: 11px "Avenir Next", Avenir, "Segoe UI", sans-serif; }
 .session-filters select:focus, .session-filters input:focus { border-color: #57bfa4; box-shadow: 0 0 0 3px rgba(32, 184, 154, .12); }
 .session-filters .save-button { height: 38px; margin: 0; }
+
+/* Pendaftaran perangkat desa / petugas lapangan */
+.signup-label { margin: 18px 0 8px; color: #17352d; font-size: 13px; font-weight: 700; }
+.signup-label small { color: #8a979d; font-weight: 500; }
+.signup-hint { margin: 8px 0 0; color: #6b7b80; font-size: 12px; line-height: 1.5; }
+.account-types { display: grid; gap: 8px; }
+.account-type-option { display: flex; align-items: flex-start; gap: 10px; margin: 0; padding: 10px 12px; border: 1px solid #dfe8e5; border-radius: 8px; cursor: pointer; }
+.account-type-option:has(input:checked) { border-color: #57bfa4; background: #f1faf6; }
+.account-type-option input { width: 16px; height: 16px; margin: 2px 0 0; accent-color: #17806b; }
+.account-type-option strong { display: block; color: #17352d; font-size: 13px; }
+.account-type-option small { display: block; margin-top: 2px; color: #6b7b80; font-size: 11px; line-height: 1.4; }
+.field-registration { margin-top: 6px; padding-top: 4px; }
+.field-registration[hidden] { display: none; }
+.point-picker { display: grid; gap: 10px; max-height: 320px; overflow-y: auto; padding: 10px; border: 1px solid #dfe8e5; border-radius: 8px; background: #fbfdfc; }
+.point-group { margin: 0; padding: 0; border: 0; }
+.point-group legend { margin-bottom: 6px; color: #17806b; font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.point-option { display: flex; align-items: flex-start; gap: 9px; margin: 0 0 6px; color: #17352d; font-size: 13px; cursor: pointer; }
+.point-option input { width: 16px; height: 16px; margin: 2px 0 0; accent-color: #17806b; flex: 0 0 auto; }
+.point-option small { display: block; color: #8a979d; font-size: 11px; }
+.point-admin-type { grid-column: 1 / -1; margin: 10px 0 4px; color: #17806b; font-size: 10px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.profile-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; grid-column: 1 / -1; margin: 10px 0; }
+.profile-fields label { display: grid; gap: 5px; margin: 0; color: #536671; font-size: 11px; font-weight: 650; }
+.profile-fields select, .profile-fields input { height: 36px; margin: 0; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); font: 11px "Avenir Next", Avenir, "Segoe UI", sans-serif; }
+.user-profile-line { margin-top: 2px !important; color: #17806b !important; font-size: 11px !important; }
+.chip-point { background: #eef6ff !important; color: #2b6cb0 !important; }
+@media (max-width: 720px) { .profile-fields { grid-template-columns: 1fr 1fr; } }

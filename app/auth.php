@@ -305,7 +305,9 @@ function update_user_access(
     string $status,
     array $regionIds,
     string $reason,
-    array $ewsCodes = []
+    array $ewsCodes = [],
+    ?array $locationIds = null,
+    ?array $profile = null
 ): void {
     if (!array_key_exists($role, role_labels()) || !array_key_exists($status, status_labels())) {
         throw new InvalidArgumentException('Peran atau status akun tidak valid.');
@@ -382,6 +384,14 @@ function update_user_access(
             $beforeEws = user_ews_map()[$targetId] ?? [];
             $ewsCodes = $role === 'system_admin' ? [] : $ewsCodes;
             save_user_ews($targetId, $ewsCodes);
+            $beforeLocations = user_locations_map()[$targetId] ?? [];
+            if ($locationIds !== null) {
+                $locationIds = $role === 'system_admin' ? [] : $locationIds;
+                save_user_locations($targetId, $locationIds);
+            }
+            if ($profile !== null) {
+                save_user_profile($targetId, $profile);
+            }
             $deleteScopes = $connection->prepare('DELETE FROM user_regions WHERE user_id = :user_id');
             $deleteScopes->execute(['user_id' => $targetId]);
             $addScope = $connection->prepare(
@@ -406,13 +416,15 @@ function update_user_access(
                         'status' => $before['status'],
                         'region_ids' => $beforeScopes,
                         'ews' => $beforeEws,
+                        'location_ids' => $beforeLocations,
                     ],
                     'after' => [
                         'role' => $role,
                         'status' => $status,
                         'region_ids' => $validRegionIds,
                         'ews' => $ewsCodes,
-                    ],
+                        'location_ids' => $locationIds ?? $beforeLocations,
+                    ] + ($profile === null ? [] : ['profile' => $profile]),
                 ], JSON_THROW_ON_ERROR),
                 'reason' => $reason,
                 'created_at' => time(),
@@ -1104,7 +1116,9 @@ function create_user_account(
     array $regionIds,
     string $reason,
     array $ewsCodes = [],
-    string $password = ''
+    string $password = '',
+    array $locationIds = [],
+    ?array $profile = null
 ): int {
     $name = trim($name);
     $email = strtolower(trim($email));
@@ -1122,8 +1136,9 @@ function create_user_account(
         assert_valid_new_password($password);
     }
     $regionIds = array_values(array_unique(array_map('intval', $regionIds)));
-    if ($role !== 'system_admin' && $regionIds === []) {
-        throw new InvalidArgumentException('Pilih minimal satu wilayah untuk peran ini.');
+    $locationIds = $role === 'system_admin' ? [] : $locationIds;
+    if ($role !== 'system_admin' && $regionIds === [] && $locationIds === []) {
+        throw new InvalidArgumentException('Pilih minimal satu wilayah atau satu titik EWS untuk peran ini.');
     }
     $connection = db();
     $connection->beginTransaction();
@@ -1150,12 +1165,16 @@ function create_user_account(
             $scope->execute(['user' => $userId, 'region' => $regionId]);
         }
         save_user_ews($userId, $role === 'system_admin' ? [] : $ewsCodes);
+        save_user_locations($userId, $locationIds);
+        if ($profile !== null) {
+            save_user_profile($userId, $profile);
+        }
         $connection->prepare(
             'INSERT INTO access_audit_log (actor_id, target_user_id, action, details, reason, created_at)
              VALUES (:actor, :target, "user.created", :details, :reason, :now)'
         )->execute([
             'actor' => $actorId, 'target' => $userId, 'reason' => $reason, 'now' => time(),
-            'details' => json_encode(['role' => $role, 'region_ids' => $regionIds, 'ews' => $ewsCodes, 'password_set' => $password !== ''], JSON_THROW_ON_ERROR),
+            'details' => json_encode(['role' => $role, 'region_ids' => $regionIds, 'ews' => $ewsCodes, 'location_ids' => $locationIds, 'password_set' => $password !== ''] + ($profile === null ? [] : ['profile' => $profile]), JSON_THROW_ON_ERROR),
         ]);
         $connection->commit();
 

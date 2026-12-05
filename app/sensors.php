@@ -63,12 +63,18 @@ function sensor_health_labels(): array
 
 function list_sensors(array $user, array $filters = []): array
 {
-    $ids = array_map(static fn(array $region): int => (int) $region['id'], user_regions($user));
-    if ($ids === []) {
-        return [];
+    $points = function_exists('user_location_ids') ? user_location_ids($user) : null;
+    if ($points !== null) {
+        $where = ['sensors.location_id IN (' . implode(',', array_fill(0, count($points), '?')) . ')'];
+        $params = $points;
+    } else {
+        $ids = array_map(static fn(array $region): int => (int) $region['id'], user_regions($user));
+        if ($ids === []) {
+            return [];
+        }
+        $where = ['monitoring_locations.region_id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')'];
+        $params = $ids;
     }
-    $where = ['monitoring_locations.region_id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')'];
-    $params = $ids;
     $type = (string) ($filters['type'] ?? '');
     if (isset(sensor_types()[$type])) {
         $where[] = 'sensors.sensor_type = ?';

@@ -43,6 +43,7 @@ require dirname(__DIR__) . '/app/tide_views.php';
 require dirname(__DIR__) . '/app/tornado.php';
 require dirname(__DIR__) . '/app/tornado_views.php';
 require dirname(__DIR__) . '/app/ews_access.php';
+require dirname(__DIR__) . '/app/field_access.php';
 require dirname(__DIR__) . '/app/views.php';
 require dirname(__DIR__) . '/app/landing_views.php';
 
@@ -125,6 +126,11 @@ if ($page === 'home') {
 
 if (in_array($page, ['dashboard', 'admin', 'alerts', 'history'], true) && $user === null) {
     redirect_to('/?page=login');
+}
+// Perangkat desa / petugas lapangan dengan titik EWS tertentu: hanya halaman EWS-nya.
+if ($user !== null && user_is_point_restricted($user)
+    && !point_user_may_open($page, is_string($_GET['section'] ?? null) ? $_GET['section'] : '')) {
+    redirect_to(ews_landing_url($user));
 }
 if ($page === 'admin' && !user_has_permission($user, 'manage_access')) {
     http_response_code(403);
@@ -1136,7 +1142,9 @@ if ($page === 'admin' && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 post_value('status'),
                 $regionIds,
                 $reason,
-                normalize_ews_codes($_POST['ews_codes'] ?? null)
+                normalize_ews_codes($_POST['ews_codes'] ?? null),
+                normalize_location_ids($_POST['location_ids'] ?? null),
+                parse_profile_input($_POST, false)
             );
             flash('message', 'Akses akun berhasil diperbarui.');
         } elseif ($action === 'set_password' || $action === 'delete_user') {
@@ -1171,7 +1179,9 @@ if ($page === 'admin' && $_SERVER['REQUEST_METHOD'] === 'POST') {
                     array_map('intval', $regions),
                     $reason,
                     normalize_ews_codes($_POST['ews_codes'] ?? null),
-                    is_string($_POST['password'] ?? null) ? $_POST['password'] : ''
+                    is_string($_POST['password'] ?? null) ? $_POST['password'] : '',
+                    normalize_location_ids($_POST['location_ids'] ?? null),
+                    parse_profile_input($_POST, false)
                 );
                 $sent = is_string($_POST['password'] ?? null) && $_POST['password'] !== ''
                     ? true
@@ -1407,7 +1417,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $page !== 'logout') {
             $email = strtolower(trim(post_value('email')));
             $password = post_value('password');
             $confirmation = post_value('password_confirmation');
-            $old = ['name' => $name, 'email' => $email];
+            $old = ['name' => $name, 'email' => $email, 'account_type' => post_value('account_type') ?: 'general',
+                'phone' => post_value('phone'), 'organization' => post_value('organization'), 'position' => post_value('position'),
+                'location_ids' => is_array($_POST['location_ids'] ?? null) ? $_POST['location_ids'] : []];
+            $profile = null;
+            $locationIds = [];
+            try {
+                $profile = parse_profile_input($_POST, true);
+                $locationIds = $profile['account_type'] === 'general' ? [] : normalize_location_ids($_POST['location_ids'] ?? null);
+                if ($profile['account_type'] !== 'general' && $locationIds === []) {
+                    $errors[] = 'Pilih minimal satu titik EWS yang akan dipantau.';
+                }
+            } catch (InvalidArgumentException $profileError) {
+                $errors[] = $profileError->getMessage();
+            }
 
             $nameLength = preg_match_all('/./us', $name);
             if ($nameLength === false || $nameLength < 1 || $nameLength > 100) {
@@ -1424,25 +1447,38 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $page !== 'logout') {
             }
 
             if ($errors === []) {
+                $isField = $profile !== null && $profile['account_type'] !== 'general';
                 $statement = db()->prepare(
-                    'INSERT INTO users (name, email, password_hash, created_at, status)
-                     VALUES (:name, :email, :password_hash, :created_at, :status)'
+                    'INSERT INTO users (name, email, password_hash, created_at, status' . ($isField ? ', role' : '') . ')
+                     VALUES (:name, :email, :password_hash, :created_at, :status' . ($isField ? ', :role' : '') . ')'
                 );
                 try {
+                    db()->beginTransaction();
                     $statement->execute([
                         'name' => $name,
                         'email' => $email,
                         'password_hash' => password_hash($password, PASSWORD_DEFAULT),
                         'created_at' => time(),
                         'status' => 'pending',
-                    ]);
-                    record_auth_event((int) db()->lastInsertId(), 'signup', ['email' => $email]);
+                    ] + ($isField ? ['role' => 'field_officer'] : []));
+                    $newUserId = (int) db()->lastInsertId();
+                    if ($profile !== null) {
+                        save_user_profile($newUserId, $profile);
+                        save_user_locations($newUserId, $locationIds);
+                    }
+                    db()->commit();
+                    record_auth_event($newUserId, 'signup', ['email' => $email, 'account_type' => $profile['account_type'] ?? 'general']
+                        + ($locationIds === [] ? [] : ['location_ids' => $locationIds, 'organization' => $profile['organization']]));
                     flash(
                         'message',
                         'Pendaftaran berhasil. Akun menunggu persetujuan administrator sebelum dapat digunakan.'
+                        . ($locationIds === [] ? '' : ' Setelah disetujui, Anda dapat memantau ' . count($locationIds) . ' titik EWS yang dipilih.')
                     );
                     redirect_to('/?page=login');
                 } catch (PDOException $error) {
+                    if (db()->inTransaction()) {
+                        db()->rollBack();
+                    }
                     if ($error->getCode() !== '23000') {
                         throw $error;
                     }
