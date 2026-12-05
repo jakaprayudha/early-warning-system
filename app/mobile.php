@@ -23,6 +23,7 @@ function mobile_files(): array
         'icons/icon-512.png' => 'image/png',
         'icons/maskable-512.png' => 'image/png',
         'icons/apple-touch-icon.png' => 'image/png',
+        'vendor/jsQR.js' => 'text/javascript; charset=utf-8',
     ];
 }
 
@@ -31,6 +32,9 @@ function mobile_build_version(): string
 {
     $parts = [];
     foreach (array_merge(array_keys(mobile_files()), ['index.html', 'sw.js']) as $file) {
+        if (str_starts_with($file, 'vendor/')) {
+            continue; // pustaka pihak ketiga jarang berubah; versinya mengikuti nama berkas
+        }
         $path = mobile_dir() . '/' . $file;
         $parts[] = $file . ':' . (is_file($path) ? filemtime($path) . ':' . filesize($path) : '0');
     }
@@ -137,6 +141,11 @@ function mobile_catalog(array $user): array
         'tide' => ['short' => 'Pasang surut', 'metric' => 'tide_level_m', 'metric_label' => 'Tinggi pasang', 'unit' => 'm'],
         'tornado' => ['short' => 'Tornado', 'metric' => 'wind_kmh', 'metric_label' => 'Kecepatan angin', 'unit' => 'km/jam'],
     ];
+    // Kode sensor per lokasi: untuk mencocokkan hasil scan QR label sensor (dicetak dari web).
+    $sensorCodes = [];
+    foreach (list_sensors($user) as $sensor) {
+        $sensorCodes[(int) $sensor['location_id']][] = (string) $sensor['code'];
+    }
     $types = [];
     foreach (ews_types() as $code => $type) {
         if (!user_can_view_ews($user, $code)) {
@@ -151,6 +160,7 @@ function mobile_catalog(array $user): array
                 'lat' => is_numeric($station['latitude'] ?? null) ? (float) $station['latitude'] : null,
                 'lng' => is_numeric($station['longitude'] ?? null) ? (float) $station['longitude'] : null,
                 'thresholds' => mobile_station_thresholds($code, $station),
+                'sensors' => $sensorCodes[(int) $station['id']] ?? [],
                 'web_url' => '/?page=' . $type['page'] . '&code=' . rawurlencode((string) $station['code']),
             ];
         }

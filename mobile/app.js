@@ -203,6 +203,19 @@
         return h('span', { class: 'chip lv lv-' + level }, text || LEVEL_LABEL[level]);
     }
 
+    // Petunjuk arah ke stasiun lewat Google Maps (membuka aplikasi Maps di HP bila terpasang).
+    function directionsUrl(station) {
+        return 'https://www.google.com/maps/dir/?api=1&destination=' + station.lat + ',' + station.lng + '&travelmode=driving';
+    }
+    function placeUrl(station) {
+        return 'https://www.google.com/maps/search/?api=1&query=' + station.lat + ',' + station.lng;
+    }
+    const ICON_ROUTE = 'M9 18 3 21V6l6-3 6 3 6-3v15l-6 3-6-3zm0 0V3m6 18V6';
+    const ICON_PIN = 'M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21zm0-9a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z';
+    function directionsButton(station, extraClass) {
+        return h('a', { class: 'btn' + (extraClass ? ' ' + extraClass : ''), href: directionsUrl(station), target: '_blank', rel: 'noopener' }, icon(ICON_ROUTE), 'Petunjuk arah');
+    }
+
     // Radar mini (gaya landing page): sapuan berputar dan titik stasiun sesuai posisi & level.
     function radar(items, size) {
         const box = h('div', { class: 'radar' + (size ? ' radar-' + size : ''), 'aria-hidden': 'true' },
@@ -428,6 +441,7 @@
     const topKicker = document.getElementById('topKicker');
     const backBtn = document.getElementById('backBtn');
     const refreshBtn = document.getElementById('refreshBtn');
+    const scanBtn = document.getElementById('scanBtn');
     const netbar = document.getElementById('netbar');
     const toastBox = document.getElementById('toast');
     const alertBadge = document.getElementById('alertBadge');
@@ -497,6 +511,7 @@
         view.replaceChildren();
         if (state.auth === 'login' || state.auth === 'forbidden') {
             app.dataset.state = 'login';
+            scanBtn.hidden = true;
             setTop('EWS Monitor', null, null);
             setNet(null);
             return renderLogin(state.auth === 'forbidden');
@@ -506,6 +521,7 @@
             return append(view, [h('div', { class: 'splash' }, demoRadar(), h('p', null, 'Memuat data pemantauan…'))]);
         }
         app.dataset.state = 'ready';
+        scanBtn.hidden = false;
         updateBadge();
         const { name, args } = route();
         if (name !== 's') state.detail = null;
@@ -717,8 +733,12 @@
             h('div', { class: 'card metric metric-wide' },
                 h('span', null, 'Wilayah'), h('b', null, station.region || '—'),
                 station.lat !== null ? h('p', { class: 'muted' }, fmt(station.lat, 5) + ', ' + fmt(station.lng, 5)) : null),
+            station.sensors && station.sensors.length ? h('p', { class: 'muted sensor-codes' }, 'Kode alat: ' + station.sensors.join(', ')) : null,
             h('div', { class: 'section-title' }),
-            station.lat !== null ? h('a', { class: 'btn btn-ghost', href: '#/map/' + type.code + '/' + encodeURIComponent(station.code) }, 'Lihat di peta') : null,
+            station.lat !== null ? directionsButton(station) : h('p', { class: 'muted' }, 'Koordinat stasiun belum diisi, petunjuk arah tidak tersedia.'),
+            station.lat !== null ? h('div', { class: 'btn-row' },
+                h('a', { class: 'btn btn-ghost', href: '#/map/' + type.code + '/' + encodeURIComponent(station.code) }, icon(ICON_PIN), 'Peta EWS'),
+                h('a', { class: 'btn btn-ghost', href: placeUrl(station), target: '_blank', rel: 'noopener' }, 'Google Maps')) : null,
             h('a', { class: 'btn btn-ghost', href: station.web_url }, 'Buka monitor lengkap (web)'),
         ]);
     }
@@ -993,7 +1013,9 @@
                 h('div', { class: 'type-row' }, h('span', { class: 'muted' }, type.label), chip(status.level)),
                 h('h3', null, station.name),
                 h('p', null, (station.region || station.code) + ' · ' + type.metric_label + ' ' + (status.level === 'offline' ? '—' : valueText(type, status) + ' ' + type.unit) + ' · ' + ago(status.observedAt)),
-                h('a', { class: 'btn', href: '#/s/' + type.code + '/' + encodeURIComponent(station.code) }, 'Lihat detail'));
+                h('div', { class: 'btn-row' },
+                    h('a', { class: 'btn', href: '#/s/' + type.code + '/' + encodeURIComponent(station.code) }, 'Lihat detail'),
+                    directionsButton(station, 'btn-ghost')));
             sheet.hidden = false;
         };
 
@@ -1186,7 +1208,202 @@
         render();
     }
 
+    // ------------------------------------------------------------ scan QR alat
+
+    // Cocokkan isi QR label sensor (URL /?page=sensor-detail&code=…) atau kode teks dengan stasiun pengguna.
+    function resolveScan(text) {
+        let code = String(text || '').trim();
+        try {
+            const url = new URL(code, location.origin);
+            if (url.searchParams.get('code')) code = url.searchParams.get('code');
+        } catch (error) {
+            // bukan URL: anggap kode langsung
+        }
+        code = code.trim();
+        const needle = code.toLowerCase();
+        for (const type of (state.catalog ? state.catalog.types : [])) {
+            for (const station of type.stations) {
+                const sensor = (station.sensors || []).find((item) => item.toLowerCase() === needle);
+                if (sensor || station.code.toLowerCase() === needle) return { code, type, station, sensor: sensor || null };
+            }
+        }
+        return { code, type: null, station: null, sensor: null };
+    }
+
+    const scanner = { overlay: null, stream: null, timer: null, detector: null, busy: false, canvas: null };
+
+    function loadJsQR() {
+        if (window.jsQR) return Promise.resolve(window.jsQR);
+        return new Promise((resolve, reject) => {
+            const script = document.createElement('script');
+            const build = (document.querySelector('meta[name="app-build"]') || {}).content || '0';
+            script.src = '/?page=mobile-asset&f=vendor%2FjsQR.js&v=' + encodeURIComponent(build);
+            script.onload = () => (window.jsQR ? resolve(window.jsQR) : reject(new Error('jsQR')));
+            script.onerror = () => reject(new Error('jsQR'));
+            document.head.appendChild(script);
+        });
+    }
+
+    async function openScanner() {
+        if (scanner.overlay) return;
+        const video = h('video', { class: 'scan-video', playsinline: true, muted: true, autoplay: true });
+        video.muted = true;
+        const status = h('p', { class: 'scan-status' }, 'Arahkan kamera ke QR code pada label alat');
+        const result = h('div', { class: 'scan-result', hidden: true });
+        const torchBtn = h('button', { class: 'scan-chip', type: 'button', hidden: true }, 'Senter');
+        const manual = h('input', { type: 'text', placeholder: 'Atau ketik kode alat / stasiun', 'aria-label': 'Kode alat', autocapitalize: 'characters', autocomplete: 'off', enterkeyhint: 'go' });
+        const form = h('form', {
+            class: 'scan-manual',
+            onsubmit: (event) => {
+                event.preventDefault();
+                if (manual.value.trim()) handleScan(manual.value, true);
+            },
+        }, manual, h('button', { class: 'scan-chip', type: 'submit' }, 'Buka'));
+        scanner.overlay = h('div', { class: 'scanner', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Scan QR code alat' },
+            video,
+            h('div', { class: 'scan-top' },
+                h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Tutup pemindai', onclick: closeScanner },
+                    icon('M6 6l12 12M18 6 6 18')),
+                h('b', null, 'Scan QR alat'),
+                torchBtn),
+            h('div', { class: 'scan-frame' }, h('i'), h('i'), h('i'), h('i'), h('span', { class: 'scan-line' })),
+            h('div', { class: 'scan-bottom' }, status, result, form));
+        scanner.status = status;
+        scanner.result = result;
+        scanner.video = video;
+        document.body.appendChild(scanner.overlay);
+        document.body.classList.add('is-scanning');
+        history.pushState({ scanner: true }, '');
+
+        if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            status.textContent = 'Kamera hanya bisa dipakai lewat HTTPS. Ketik kode alat di bawah.';
+            return;
+        }
+        try {
+            scanner.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+        } catch (error) {
+            status.textContent = error && error.name === 'NotAllowedError'
+                ? 'Izin kamera ditolak. Aktifkan izin kamera untuk situs ini, atau ketik kode alat di bawah.'
+                : 'Kamera tidak tersedia. Ketik kode alat di bawah.';
+            return;
+        }
+        if (!scanner.overlay) {
+            scanner.stream.getTracks().forEach((track) => track.stop());
+            return;
+        }
+        video.srcObject = scanner.stream;
+        await video.play().catch(() => {});
+        const track = scanner.stream.getVideoTracks()[0];
+        const caps = track && track.getCapabilities ? track.getCapabilities() : {};
+        if (caps.torch) {
+            torchBtn.hidden = false;
+            let on = false;
+            torchBtn.addEventListener('click', () => {
+                on = !on;
+                track.applyConstraints({ advanced: [{ torch: on }] }).catch(() => {});
+                torchBtn.classList.toggle('is-on', on);
+            });
+        }
+        if ('BarcodeDetector' in window) {
+            try {
+                const formats = await window.BarcodeDetector.getSupportedFormats();
+                if (formats.includes('qr_code')) scanner.detector = new window.BarcodeDetector({ formats: ['qr_code'] });
+            } catch (error) {
+                scanner.detector = null;
+            }
+        }
+        if (!scanner.detector) {
+            try {
+                await loadJsQR();
+            } catch (error) {
+                status.textContent = 'Pemindai gagal dimuat. Ketik kode alat di bawah.';
+                return;
+            }
+        }
+        scanner.canvas = document.createElement('canvas');
+        scanLoop();
+    }
+
+    async function scanLoop() {
+        if (!scanner.overlay || !scanner.video) return;
+        const video = scanner.video;
+        if (!scanner.busy && video.readyState >= 2 && video.videoWidth) {
+            scanner.busy = true;
+            try {
+                let text = null;
+                if (scanner.detector) {
+                    const codes = await scanner.detector.detect(video);
+                    text = codes.length ? codes[0].rawValue : null;
+                } else if (window.jsQR) {
+                    const scale = Math.min(1, 720 / Math.max(video.videoWidth, video.videoHeight));
+                    const w = Math.round(video.videoWidth * scale);
+                    const hh = Math.round(video.videoHeight * scale);
+                    scanner.canvas.width = w;
+                    scanner.canvas.height = hh;
+                    const ctx = scanner.canvas.getContext('2d', { willReadFrequently: true });
+                    ctx.drawImage(video, 0, 0, w, hh);
+                    const found = window.jsQR(ctx.getImageData(0, 0, w, hh).data, w, hh, { inversionAttempts: 'attemptBoth' });
+                    text = found ? found.data : null;
+                }
+                if (text) handleScan(text, false);
+            } catch (error) {
+                // bingkai gagal dibaca; coba lagi
+            }
+            scanner.busy = false;
+        }
+        scanner.timer = setTimeout(scanLoop, scanner.detector ? 120 : 180);
+    }
+
+    function handleScan(text, manual) {
+        if (!scanner.overlay || scanner.paused) return;
+        const found = resolveScan(text);
+        if (found.station) {
+            if (navigator.vibrate) navigator.vibrate(80);
+            closeScanner(true);
+            // Ganti entri riwayat pemindai dengan halaman stasiun (tombol kembali tidak membuka pemindai lagi).
+            history.replaceState(null, '', '#/s/' + found.type.code + '/' + encodeURIComponent(found.station.code));
+            render();
+            window.scrollTo(0, 0);
+            toast((found.sensor ? 'Alat ' + found.sensor + ' · ' : '') + found.station.name);
+            return;
+        }
+        // Tidak dikenal: tampilkan sebentar lalu lanjut memindai.
+        scanner.paused = true;
+        if (navigator.vibrate) navigator.vibrate([40, 60, 40]);
+        scanner.result.hidden = false;
+        scanner.result.replaceChildren(
+            h('b', null, 'Kode "' + found.code.slice(0, 60) + '" tidak dikenali'),
+            h('span', null, 'Alat ini bukan bagian dari EWS yang dapat Anda pantau, atau QR bukan label alat EWS.'));
+        setTimeout(() => {
+            scanner.paused = false;
+            if (scanner.result) scanner.result.hidden = true;
+        }, manual ? 3500 : 2500);
+    }
+
+    function closeScanner(fromPop) {
+        clearTimeout(scanner.timer);
+        if (scanner.stream) scanner.stream.getTracks().forEach((track) => track.stop());
+        if (scanner.overlay) scanner.overlay.remove();
+        scanner.overlay = null;
+        scanner.stream = null;
+        scanner.video = null;
+        scanner.paused = false;
+        document.body.classList.remove('is-scanning');
+        if (fromPop !== true && history.state && history.state.scanner) history.back();
+    }
+
     // ------------------------------------------------------------ mulai
+
+    scanBtn.addEventListener('click', openScanner);
+    window.addEventListener('popstate', () => {
+        if (scanner.overlay) closeScanner(true);
+    });
+    document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && scanner.overlay) closeScanner();
+    });
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden && scanner.overlay) closeScanner();
+    });
 
     backBtn.addEventListener('click', () => {
         location.hash = backBtn.dataset.target || '#/';
