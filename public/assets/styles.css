@@ -1769,3 +1769,37 @@ a.account-copy:hover strong { color: var(--teal-dark); }
 .auth-legal { margin: 14px 0 0; color: #8fa3ae; text-align: center; font-size: 12px; }
 .auth-legal a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .lp-footer-bottom a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+
+/* Landing: bagian unduh aplikasi Android (#unduh). */
+.lp-app-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); gap: 56px; align-items: center; }
+.lp-app-copy h2 { margin: 0 0 16px; color: #fff; font: 700 clamp(30px, 4vw, 44px)/1.12 "Avenir Next", Avenir, "Segoe UI", sans-serif; letter-spacing: -.035em; }
+.lp-app-copy > p:not(.lp-kicker):not(.lp-app-meta) { max-width: 560px; margin: 0; color: #9fb1bb; font-size: 16px; line-height: 1.7; }
+.lp-app-points { display: grid; gap: 12px; margin: 26px 0 0; padding: 0; list-style: none; color: #d6e4e9; font-size: 15px; }
+.lp-app-points li { display: flex; align-items: center; gap: 12px; }
+.lp-app-points svg { flex: none; width: 34px; height: 34px; padding: 8px; border-radius: 10px; background: rgba(132, 214, 192, .12); fill: none; stroke: #84d6c0; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.lp-app .lp-actions { margin-top: 30px; }
+.lp-app .lp-btn svg { transform: none; }
+.lp-app .lp-btn:hover svg { transform: none; }
+.lp-app-meta { margin: 14px 0 0; color: #7f93a0; font-size: 13px; }
+.lp-app-card { padding: 28px; border: 1px solid rgba(255, 255, 255, .1); border-radius: 22px; background: rgba(255, 255, 255, .04); box-shadow: 0 30px 70px rgba(0, 0, 0, .3); }
+.lp-app-qr-wrap { display: flex; align-items: center; gap: 18px; padding-bottom: 22px; margin-bottom: 20px; border-bottom: 1px solid rgba(255, 255, 255, .08); }
+.lp-app-qr { flex: none; width: 132px; height: 132px; padding: 10px; border-radius: 14px; background: #fff; }
+.lp-app-qr svg { display: block; width: 100%; height: 100%; }
+.lp-app-qr-wrap p { margin: 0; color: #c5d3da; font-size: 14px; line-height: 1.5; }
+.lp-app-card h3 { margin: 0 0 10px; color: #fff; font-size: 17px; }
+.lp-app-steps { margin: 0; padding-left: 20px; color: #c5d3da; font-size: 14px; line-height: 1.6; }
+.lp-app-steps li { margin: 6px 0; }
+.lp-app-steps strong { color: #fff; }
+.lp-app-note { margin: 16px 0 0; padding: 12px 14px; border-radius: 12px; background: rgba(255, 255, 255, .05); color: #a9bac4; font-size: 13px; line-height: 1.5; }
+.lp-app-note a, .lp-app-note strong { color: #84d6c0; }
+.lp-app-verify { margin-top: 14px; color: #7f93a0; font-size: 12px; }
+.lp-app-verify summary { cursor: pointer; color: #a9bac4; }
+.lp-app-verify code { display: block; margin-top: 4px; overflow-wrap: anywhere; color: #c5d3da; font-size: 11px; }
+@media (max-width: 900px) {
+    .lp-app-grid { grid-template-columns: 1fr; gap: 32px; }
+    .lp-app-card { padding: 22px; }
+}
+@media (max-width: 480px) {
+    .lp-app-qr-wrap { flex-direction: column; text-align: center; }
+    .lp-app .lp-actions .lp-btn { width: 100%; }
+}

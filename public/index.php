@@ -48,6 +48,7 @@ require dirname(__DIR__) . '/app/views.php';
 require dirname(__DIR__) . '/app/landing_views.php';
 require dirname(__DIR__) . '/app/mobile.php';
 require dirname(__DIR__) . '/app/legal.php';
+require dirname(__DIR__) . '/app/app_download.php';
 
 header('X-Content-Type-Options: nosniff');
 header('X-Frame-Options: DENY');
@@ -91,6 +92,8 @@ $allowedPages = [
     'mobile-login',
     'privacy',
     'delete-account',
+    'download-apk',
+    'download-app',
     'logout',
 ];
 if (!is_string($page) || !in_array($page, $allowedPages, true)) {
@@ -112,6 +115,13 @@ if ($page === 'mobile-asset') {
 }
 if ($page === 'mobile-sw') {
     serve_mobile_service_worker();
+}
+// APK Android EWS Monitor (bagian #unduh di landing page).
+if ($page === 'download-apk') {
+    serve_app_download();
+}
+if ($page === 'download-app') {
+    redirect_to('/?page=home#unduh');
 }
 if ($page === 'logout' && $_SERVER['REQUEST_METHOD'] !== 'POST') {
     redirect_to('/?page=login');

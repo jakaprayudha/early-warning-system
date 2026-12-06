@@ -478,3 +478,13 @@
         });
     });
 })();
+
+// QR code unduh APK di bagian #unduh (qrcode.js, MIT).
+(() => {
+    const box = document.querySelector('.lp-app-qr[data-qr-path]');
+    if (!box || typeof qrcode !== 'function') return;
+    const qr = qrcode(0, 'M');
+    qr.addData(window.location.origin + box.getAttribute('data-qr-path'));
+    qr.make();
+    box.innerHTML = qr.createSvgTag({ cellSize: 6, margin: 0, scalable: true });
+})();

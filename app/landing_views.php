@@ -25,7 +25,11 @@ function landing_icon(string $name): string
         'play' => '<path d="M7 4.5v15l12-7.5-12-7.5Z"/>',
         'pause' => '<path d="M8 5v14M16 5v14"/>',
         'replay' => '<path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4h4"/>',
+        'download' => '<path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19h14"/>',
+        'phone' => '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
         'close' => '<path d="M6 6l12 12M18 6 6 18"/>',
+        'download' => '<path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19h14"/>',
+        'phone' => '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
     ];
     $path = $paths[$name] ?? '';
     return '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">' . $path . '</svg>';
@@ -96,6 +100,7 @@ function render_landing_page(?array $user): void
         <meta name="description" content="Early Warning System: platform pemantauan dan peringatan dini terpadu untuk cuaca, angin puting beliung, banjir sungai, dan pasang surut.">
         <title>Early Warning System · Peringatan dini terpadu</title>
         <link rel="stylesheet" href="<?= e(asset_url('styles.css')) ?>">
+        <script src="<?= e(asset_url('qrcode.js')) ?>" defer></script>
         <script src="<?= e(asset_url('landing.js')) ?>" defer></script>
     </head>
     <body class="lp-body">
@@ -113,6 +118,7 @@ function render_landing_page(?array $user): void
                 <a href="#tingkat">Tingkat peringatan</a>
                 <a href="#fitur">Fitur</a>
                 <a href="#peran">Peran</a>
+                <a href="#unduh">Aplikasi</a>
             </nav>
             <div class="lp-nav-actions">
                 <a class="lp-btn lp-btn-small" href="<?= e($primaryHref) ?>"><?= e($signedIn ? 'Dashboard' : 'Masuk') ?></a>
@@ -327,6 +333,57 @@ function render_landing_page(?array $user): void
             </div>
         </section>
 
+        <?php $apk = app_download_info(); ?>
+        <section class="lp-section lp-section-dark lp-app" id="unduh">
+            <div class="lp-container lp-app-grid">
+                <div class="lp-app-copy lp-reveal">
+                    <p class="lp-kicker">Aplikasi Android</p>
+                    <h2>EWS Monitor di genggaman Anda</h2>
+                    <p>Pantau status stasiun, grafik hari ini, peta, dan peringatan langsung dari HP. Scan QR label alat di lapangan untuk membuka data alat, lalu buka petunjuk arah ke stasiun lewat Google Maps.</p>
+                    <ul class="lp-app-points">
+                        <li><?= landing_icon('bell') ?> Pemberitahuan saat level naik</li>
+                        <li><?= landing_icon('map') ?> Peta stasiun &amp; petunjuk arah</li>
+                        <li><?= landing_icon('shield') ?> Login aman dengan akun EWS yang sama</li>
+                    </ul>
+                    <div class="lp-actions">
+                        <?php if ($apk !== null): ?>
+                            <a class="lp-btn lp-btn-glow" href="<?= e($apk['url']) ?>" download><?= landing_icon('download') ?> Unduh APK Android</a>
+                        <?php endif; ?>
+                        <a class="lp-btn lp-btn-ghost" href="/?page=mobile"><?= landing_icon('phone') ?> Buka versi web</a>
+                    </div>
+                    <?php if ($apk !== null): ?>
+                        <p class="lp-app-meta">Versi <?= e((string) $apk['version_name']) ?> · <?= e($apk['size_label']) ?> · <?= e($apk['android_label']) ?><?= $apk['released_label'] !== '' ? ' · Rilis ' . e($apk['released_label']) : '' ?></p>
+                    <?php else: ?>
+                        <p class="lp-app-meta">APK Android segera tersedia. Sementara itu, gunakan versi web di HP.</p>
+                    <?php endif; ?>
+                </div>
+                <div class="lp-app-card lp-reveal">
+                    <?php if ($apk !== null): ?>
+                        <div class="lp-app-qr-wrap">
+                            <div class="lp-app-qr" data-qr-path="/?page=download-apk" role="img" aria-label="QR code unduh APK EWS Monitor"></div>
+                            <p>Pindai dengan kamera HP Android untuk mengunduh</p>
+                        </div>
+                    <?php endif; ?>
+                    <h3>Cara memasang</h3>
+                    <ol class="lp-app-steps">
+                        <li><strong>Unduh APK</strong> lewat tombol atau QR code di atas.</li>
+                        <li>Buka file <em>ews-monitor-<?= e((string) ($apk['version_name'] ?? '')) ?>.apk</em>. Jika diminta, izinkan <strong>Instal aplikasi tidak dikenal</strong> untuk browser/File Manager.</li>
+                        <li>Buka <strong>EWS Monitor</strong> lalu masuk dengan akun EWS Anda.</li>
+                    </ol>
+                    <p class="lp-app-note"><strong>iPhone/iPad:</strong> buka <a href="/?page=mobile">versi web</a> di Safari → Bagikan → <em>Tambahkan ke Layar Utama</em>.</p>
+                    <?php if ($apk !== null): ?>
+                        <details class="lp-app-verify">
+                            <summary>Verifikasi keaslian file</summary>
+                            <p>SHA-256 file APK:<br><code><?= e((string) $apk['sha256']) ?></code></p>
+                            <?php if (($apk['cert_sha256'] ?? '') !== ''): ?>
+                                <p>Sidik jari sertifikat penandatangan:<br><code><?= e((string) $apk['cert_sha256']) ?></code></p>
+                            <?php endif; ?>
+                        </details>
+                    <?php endif; ?>
+                </div>
+            </div>
+        </section>
+
         <section class="lp-cta-section">
             <div class="lp-container">
                 <div class="lp-cta lp-reveal">
@@ -422,6 +479,7 @@ function render_landing_page(?array $user): void
                 <a href="#bahaya">Jenis bahaya</a>
                 <a href="#cara-kerja">Cara kerja</a>
                 <a href="#fitur">Fitur</a>
+                <a href="#unduh">Unduh aplikasi</a>
                 <a href="<?= e($primaryHref) ?>"><?= e($signedIn ? 'Dashboard' : 'Masuk') ?></a>
             </nav>
         </div>
