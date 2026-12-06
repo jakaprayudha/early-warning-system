@@ -24,11 +24,12 @@ function render_health_page(array $user): void
 
         return $diff < 60 ? 'baru saja' : format_duration($diff) . ' lalu';
     };
+    $updatedAt = (new DateTimeImmutable('now', new DateTimeZone('Asia/Jakarta')))->format('d M Y H:i:s') . ' WIB';
     ?>
     <div class="hazard-admin">
         <div class="health-banner health-<?= e($overview['level']) ?>" role="status">
             <span class="health-dot" aria-hidden="true"></span>
-            <div><strong><?= e($banner[0]) ?></strong><small><?= e($banner[1]) ?> Diperbarui <?= e(date('d M Y H:i:s')) ?>.</small></div>
+            <div><strong><?= e($banner[0]) ?></strong><small><?= e($banner[1]) ?> Diperbarui <?= e($updatedAt) ?>.</small></div>
             <a class="export-link" href="/?page=dashboard&amp;section=health">Muat ulang ↻</a>
         </div>
 
