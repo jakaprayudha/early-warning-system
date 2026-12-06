@@ -554,7 +554,10 @@
                 forbidden
                     ? h('button', { class: 'btn btn-danger', type: 'button', onclick: logout }, 'Keluar')
                     : h('a', { class: 'btn', href: '/?page=mobile-login' }, 'Masuk'),
-                forbidden ? null : h('a', { class: 'btn btn-ghost', href: '/?page=signup' }, 'Daftar akun petugas / desa'))
+                forbidden ? null : h('a', { class: 'btn btn-ghost', href: '/?page=signup' }, 'Daftar akun petugas / desa'),
+                h('p', { class: 'legal-links' },
+                    h('a', { href: '/?page=privacy&from=app' }, 'Kebijakan Privasi'), ' · ',
+                    h('a', { href: '/?page=delete-account&from=app' }, 'Hapus akun')))
         )]);
     }
 
@@ -1170,6 +1173,9 @@
             h('a', { class: 'btn btn-ghost', href: state.catalog.links.security }, 'Keamanan akun & sesi perangkat'),
             h('a', { class: 'btn btn-ghost', href: state.catalog.links.web }, 'Buka versi web lengkap'),
             h('button', { class: 'btn btn-danger', type: 'button', onclick: logout }, 'Keluar'),
+            h('p', { class: 'legal-links' },
+                h('a', { href: state.catalog.links.privacy || '/?page=privacy&from=app' }, 'Kebijakan Privasi'), ' · ',
+                h('a', { href: state.catalog.links.delete_account || '/?page=delete-account&from=app' }, 'Hapus akun')),
             h('p', { class: 'version' }, 'EWS Monitor · build ' + (document.querySelector('meta[name="app-build"]') || {}).content),
         ]);
     }

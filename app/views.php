@@ -205,6 +205,7 @@ function render_page(
                 <?= $errorHtml ?>
                 <?= $form ?>
                 <p class="security-note"><span aria-hidden="true">◈</span> Akses aman untuk personel berwenang</p>
+                <p class="auth-legal"><a href="/?page=privacy<?= $fromApp ? '&amp;from=app' : '' ?>">Kebijakan Privasi</a> · <a href="/?page=delete-account<?= $fromApp ? '&amp;from=app' : '' ?>">Hapus Akun</a></p>
             </div>
             <footer class="form-footer">© <?= date('Y') ?> Early Warning System <span>•</span> Untuk penggunaan internal</footer>
         </section>

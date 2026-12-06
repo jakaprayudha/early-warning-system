@@ -1657,7 +1657,7 @@ a.account-copy:hover strong { color: var(--teal-dark); }
 .auth-app .brand-copy { display: block; margin: 0; padding: 0; text-align: center; }
 .auth-app .brand-copy h1 { margin: 12px 0 0; font-size: clamp(24px, 7vw, 30px); line-height: 1.15; letter-spacing: -.03em; }
 .auth-app .app-pill { display: inline-flex; align-items: center; gap: 9px; margin: 0; padding: 7px 14px; border: 1px solid rgba(132, 214, 192, .28); border-radius: 999px; background: rgba(32, 184, 154, .1); color: #c9ece2; font-size: 13px; font-weight: 600; }
-.app-radar { position: relative; flex: none; width: clamp(120px, 22vh, 180px); aspect-ratio: 1; overflow: hidden; border: 1px solid rgba(132, 214, 192, .28); border-radius: 50%; background: radial-gradient(circle, rgba(32, 184, 154, .14), rgba(12, 27, 42, .65) 70%); box-shadow: 0 0 0 8px rgba(132, 214, 192, .04), inset 0 0 30px rgba(32, 184, 154, .14); }
+.app-radar { position: relative; flex: none; width: clamp(110px, 19vh, 170px); aspect-ratio: 1; overflow: hidden; border: 1px solid rgba(132, 214, 192, .28); border-radius: 50%; background: radial-gradient(circle, rgba(32, 184, 154, .14), rgba(12, 27, 42, .65) 70%); box-shadow: 0 0 0 8px rgba(132, 214, 192, .04), inset 0 0 30px rgba(32, 184, 154, .14); }
 .app-radar-ring { position: absolute; border: 1px dashed rgba(132, 214, 192, .2); border-radius: 50%; }
 .app-radar-ring-1 { inset: 16%; }
 .app-radar-ring-2 { inset: 32%; }
@@ -1734,3 +1734,38 @@ a.account-copy:hover strong { color: var(--teal-dark); }
 @media (prefers-reduced-motion: reduce) {
     .app-radar-sweep, .app-radar-dot { animation: none; }
 }
+
+/* Halaman Kebijakan Privasi & Hapus Akun (app/legal.php). */
+.legal-body { min-height: 100vh; background: #f3f6f7; color: var(--ink); }
+.legal-container { width: 100%; max-width: 760px; margin: 0 auto; padding: 0 22px; }
+.legal-header { padding: calc(18px + env(safe-area-inset-top)) 0 34px; color: #fff; background: radial-gradient(120% 90% at 90% 0%, rgba(32, 184, 154, .22), transparent 60%), var(--navy); }
+.legal-back { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px 8px 12px; border: 1px solid rgba(255, 255, 255, .16); border-radius: 999px; background: rgba(255, 255, 255, .08); color: #dce9ed; font-size: 13px; font-weight: 600; }
+.legal-back:hover { background: rgba(255, 255, 255, .14); color: #fff; }
+.legal-eyebrow { margin: 26px 0 8px; color: #84d6c0; font-size: 11px; font-weight: 700; letter-spacing: .14em; }
+.legal-header h1 { margin: 0; font: 700 clamp(28px, 6vw, 38px)/1.15 "Avenir Next", Avenir, "Segoe UI", sans-serif; letter-spacing: -.03em; }
+.legal-lead { max-width: 560px; margin: 10px 0 0; color: #a9bac4; font-size: 15px; line-height: 1.6; }
+.legal-main { padding-top: 22px; padding-bottom: 18px; font-size: 15px; line-height: 1.7; }
+.legal-main h2 { margin: 26px 0 8px; font-size: 18px; letter-spacing: -.01em; }
+.legal-main ul, .legal-main ol { margin: 0; padding-left: 22px; }
+.legal-main li { margin: 6px 0; }
+.legal-main p { margin: 8px 0; }
+.legal-updated { color: var(--muted); font-size: 13px; }
+.legal-card { margin: 26px 0 12px; padding: 20px; border: 1px solid #e3e9ec; border-radius: 16px; background: #fff; box-shadow: 0 6px 20px rgba(12, 27, 42, .05); }
+.legal-card h2 { margin-top: 0; }
+.legal-card .auth-button { margin-top: 14px; height: 50px; border-radius: 12px; font-size: 15px; }
+.legal-danger { border-color: #f1c8c5; }
+.legal-account { margin-top: -4px !important; color: var(--muted); }
+.legal-card form label { display: block; margin: 14px 0 6px; font-size: 13px; font-weight: 600; }
+.legal-card form input:not([type=hidden]) { height: 48px; border-radius: 12px; font-size: 16px; }
+.legal-card form .password-field input:not([type=hidden]) { padding-right: 96px; }
+.legal-card form button.legal-delete { height: 50px; margin-top: 18px; border-radius: 12px; background: #c0392b; color: #fff; font-size: 15px; }
+.legal-card form button.legal-delete:hover { background: #a93226; }
+.legal-blocked { padding: 12px 14px; border-radius: 10px; background: #fdf4d6; color: #7a5b00; font-size: 14px; }
+.legal-help { color: var(--muted); font-size: 14px; }
+.legal-done, .legal-error { margin-top: 4px; font-size: 14px; }
+.legal-error { padding: 10px 12px; border: 1px solid #f1c8c5; border-radius: 10px; background: #fff4f3; }
+.legal-footer { padding-top: 14px; padding-bottom: calc(26px + env(safe-area-inset-bottom)); border-top: 1px solid #e3e9ec; color: var(--muted); font-size: 13px; }
+/* Tautan legal di halaman akun & landing. */
+.auth-legal { margin: 14px 0 0; color: #8fa3ae; text-align: center; font-size: 12px; }
+.auth-legal a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.lp-footer-bottom a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }

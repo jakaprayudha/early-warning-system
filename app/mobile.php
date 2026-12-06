@@ -201,6 +201,8 @@ function handle_mobile_api(?array $user): never
         'links' => [
             'web' => $restricted ? ews_landing_url($user) : '/?page=dashboard',
             'security' => '/?page=dashboard&section=security',
+            'privacy' => '/?page=privacy&from=app',
+            'delete_account' => '/?page=delete-account&from=app',
         ],
         'types' => mobile_catalog($user),
         'generated_at' => (new DateTimeImmutable('now', new DateTimeZone('Asia/Jakarta')))->format(DATE_ATOM),

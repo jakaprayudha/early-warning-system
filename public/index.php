@@ -47,6 +47,7 @@ require dirname(__DIR__) . '/app/field_access.php';
 require dirname(__DIR__) . '/app/views.php';
 require dirname(__DIR__) . '/app/landing_views.php';
 require dirname(__DIR__) . '/app/mobile.php';
+require dirname(__DIR__) . '/app/legal.php';
 
 header('X-Content-Type-Options: nosniff');
 header('X-Frame-Options: DENY');
@@ -88,6 +89,8 @@ $allowedPages = [
     'mobile-sw',
     'mobile-api',
     'mobile-login',
+    'privacy',
+    'delete-account',
     'logout',
 ];
 if (!is_string($page) || !in_array($page, $allowedPages, true)) {
@@ -137,6 +140,13 @@ if ($page === 'logout' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 
 if ($page === 'mobile-api') {
     handle_mobile_api($user);
+}
+// Halaman publik untuk Google Play: kebijakan privasi & hapus akun (lihat app/legal.php).
+if ($page === 'privacy') {
+    render_legal_page('privacy', $user);
+}
+if ($page === 'delete-account') {
+    handle_delete_account_page($user !== null && $user['status'] === 'active' ? $user : null);
 }
 if ($page === 'mobile-login') {
     if ($user !== null && $user['status'] === 'active') {
@@ -1559,7 +1569,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $page !== 'logout') {
                 $signedIn = signed_in_user();
                 $next = $_SESSION['after_login'] ?? null;
                 unset($_SESSION['after_login']);
-                if ($next === '/?page=mobile') {
+                if ($next === '/?page=mobile' || $next === '/?page=delete-account') {
                     redirect_to($next);
                 }
                 if (is_string($next) && preg_match('#^/\?page=sensor-detail&code=[A-Za-z0-9._%~-]{1,60}$#', $next) === 1) {

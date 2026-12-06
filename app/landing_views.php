@@ -427,7 +427,7 @@ function render_landing_page(?array $user): void
         </div>
         <div class="lp-container lp-footer-bottom">
             <span>© <?= date('Y') ?> Early Warning System</span>
-            <span>Untuk penggunaan internal · Akses khusus personel berwenang</span>
+            <span>Untuk penggunaan internal · Akses khusus personel berwenang · <a href="/?page=privacy">Kebijakan Privasi</a> · <a href="/?page=delete-account">Hapus Akun</a></span>
         </div>
     </footer>
     </body>
