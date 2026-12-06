@@ -52,6 +52,9 @@ require dirname(__DIR__) . '/app/app_download.php';
 require dirname(__DIR__) . '/app/forecast.php';
 require dirname(__DIR__) . '/app/forecast_views.php';
 require dirname(__DIR__) . '/app/forecast_alerts.php';
+require dirname(__DIR__) . '/app/field_reports.php';
+require dirname(__DIR__) . '/app/sop.php';
+require dirname(__DIR__) . '/app/field_ops_views.php';
 
 header('X-Content-Type-Options: nosniff');
 header('X-Frame-Options: DENY');
@@ -775,6 +778,16 @@ if ($page === 'dashboard'
         flash('error', 'Nama kelompok sudah digunakan atau data masih terkait.');
     }
     redirect_to('/?page=dashboard&section=recipients');
+}
+if ($page === 'dashboard'
+    && in_array($_GET['section'] ?? '', ['field-reports', 'sop'], true)
+    && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (!isset(dashboard_sections($user)[$_GET['section']])) {
+        http_response_code(403);
+        render_access_denied();
+        exit;
+    }
+    handle_field_ops_post($user, (string) $_GET['section']);
 }
 if ($page === 'dashboard'
     && ($_GET['section'] ?? '') === 'notifications'

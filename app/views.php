@@ -267,6 +267,18 @@ function dashboard_sections(array $user): array
             'icon' => '◔',
             'permission' => 'dashboard',
         ],
+        'field-reports' => [
+            'label' => 'Laporan lapangan',
+            'group' => 'Pemantauan',
+            'icon' => '✎',
+            'permission' => 'dashboard',
+        ],
+        'sop' => [
+            'label' => 'SOP & checklist',
+            'group' => 'Master data',
+            'icon' => '☑',
+            'permission' => 'dashboard',
+        ],
         'hazards' => [
             'label' => 'Jenis bahaya',
             'group' => 'Master data',
@@ -376,9 +388,9 @@ function dashboard_sections(array $user): array
         $sections,
         static fn (string $key): bool => ($admin || user_has_permission($user, $sections[$key]['permission']))
             && (!isset(ews_types()[$key]) || user_can_view_ews($user, $key))
-            && ($key !== 'forecast' || array_filter(array_keys(ews_types()), static fn(string $t): bool => user_can_view_ews($user, $t)) !== [])
-            // Akun titik EWS hanya melihat halaman EWS-nya, Prediksi (titiknya sendiri), dan Keamanan akun.
-            && (!user_is_point_restricted($user) || isset(ews_types()[$key]) || in_array($key, ['security', 'forecast'], true)),
+            && (!in_array($key, ['forecast', 'field-reports'], true) || array_filter(array_keys(ews_types()), static fn(string $t): bool => user_can_view_ews($user, $t)) !== [])
+            // Akun titik EWS hanya melihat halaman EWS-nya, Prediksi & Laporan lapangan (titiknya sendiri), dan Keamanan akun.
+            && (!user_is_point_restricted($user) || isset(ews_types()[$key]) || in_array($key, ['security', 'forecast', 'field-reports'], true)),
         ARRAY_FILTER_USE_KEY
     );
 }
@@ -524,6 +536,8 @@ function render_dashboard(array $user, string $section = 'overview'): void
         'tide' => ['Monitoring pasang surut', 'MONITORING & PERINGATAN'],
         'tornado' => ['Monitoring tornado', 'MONITORING & PERINGATAN'],
         'forecast' => ['Prediksi 24 jam', 'MONITORING & PERINGATAN'],
+        'field-reports' => ['Laporan lapangan', 'MONITORING & PERINGATAN'],
+        'sop' => ['SOP & checklist', 'KONFIGURASI MASTER DATA'],
         'hazards' => ['Jenis bahaya', 'KONFIGURASI MASTER DATA'],
         'locations' => ['Wilayah & lokasi', 'KONFIGURASI MASTER DATA'],
         'sensors' => ['Sensor & sumber data', 'KONFIGURASI MASTER DATA'],
@@ -556,6 +570,10 @@ function render_dashboard(array $user, string $section = 'overview'): void
         render_tornado_page($user);
     } elseif ($section === 'forecast') {
         render_forecast_page($user);
+    } elseif ($section === 'field-reports') {
+        render_field_reports_page($user, flash('message'), flash('error'));
+    } elseif ($section === 'sop') {
+        render_sop_page($user, flash('message'), flash('error'));
     } elseif ($section === 'hazards') {
         render_hazard_types_page(
             list_hazard_types(),

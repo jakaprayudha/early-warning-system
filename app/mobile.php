@@ -218,6 +218,88 @@ function handle_mobile_push_api(array $user, string $action): never
     mobile_json(404, ['error' => 'not_found']);
 }
 
+// Data JSON dari POST aplikasi; perubahan hanya diterima dengan header X-EWS-App (lihat handle_mobile_push_api).
+function mobile_require_app_post(): array
+{
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST' || ($_SERVER['HTTP_X_EWS_APP'] ?? '') !== '1') {
+        mobile_json(405, ['error' => 'method_not_allowed']);
+    }
+    $data = json_decode((string) file_get_contents('php://input'), true);
+
+    return is_array($data) ? $data : [];
+}
+
+function handle_mobile_field_api(array $user, string $action): never
+{
+    $str = static fn(array $source, string $key): string => is_string($source[$key] ?? null) ? trim($source[$key]) : '';
+    try {
+        if ($action === 'reports') {
+            $type = $str($_GET, 'type');
+            $code = $str($_GET, 'code');
+            $status = $str($_GET, 'status');
+            $rows = field_report_list($user, array_filter([
+                'type' => $type === '' ? null : $type,
+                'code' => $code === '' ? null : $code,
+                'status' => $status === '' ? null : $status,
+            ]), max(1, min(100, (int) ($_GET['limit'] ?? 30))));
+            mobile_json(200, [
+                'items' => array_map(static fn(array $row): array => field_report_json($row, $user), $rows),
+                'counts' => field_report_counts($user),
+                'can_handle' => user_has_permission($user, 'handle_alerts'),
+            ]);
+        }
+        if ($action === 'report') {
+            $row = field_report_find($user, (int) ($_GET['id'] ?? 0));
+            $row === null ? mobile_json(404, ['error' => 'not_found']) : mobile_json(200, ['item' => field_report_json($row, $user), 'can_handle' => user_has_permission($user, 'handle_alerts')]);
+        }
+        if ($action === 'report-photo') {
+            field_report_serve_photo($user, (int) ($_GET['id'] ?? 0));
+        }
+        if ($action === 'report-create') {
+            // multipart/form-data (foto); tetap wajib header khusus aplikasi.
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST' || ($_SERVER['HTTP_X_EWS_APP'] ?? '') !== '1') {
+                mobile_json(405, ['error' => 'method_not_allowed']);
+            }
+            if ($_POST === [] && (int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
+                mobile_json(413, ['error' => 'Ukuran kiriman terlalu besar. Perkecil foto lalu coba lagi.']);
+            }
+            $type = $str($_POST, 'type');
+            $station = forecast_station_for($user, $type, $str($_POST, 'code'));
+            if ($station === null) {
+                mobile_json(404, ['error' => 'Stasiun tidak ditemukan atau bukan bagian dari akses Anda.']);
+            }
+            $row = field_report_create($user, $type, $station, $_POST, is_array($_FILES['photo'] ?? null) ? $_FILES['photo'] : null);
+            mobile_json(201, ['item' => field_report_json($row, $user)]);
+        }
+        if ($action === 'report-status') {
+            $data = mobile_require_app_post();
+            $row = field_report_update_status($user, (int) ($data['id'] ?? 0), (string) ($data['status'] ?? ''), (string) ($data['note'] ?? ''));
+            mobile_json(200, ['item' => field_report_json($row, $user)]);
+        }
+        if (in_array($action, ['sop', 'sop-check', 'sop-close'], true)) {
+            $data = $action === 'sop' ? $_GET : mobile_require_app_post();
+            $type = is_string($data['type'] ?? null) ? $data['type'] : '';
+            $level = is_string($data['level'] ?? null) ? $data['level'] : '';
+            $station = forecast_station_for($user, $type, is_string($data['code'] ?? null) ? $data['code'] : '');
+            if ($station === null || !isset(sop_levels()[$level])) {
+                mobile_json(404, ['error' => 'not_found']);
+            }
+            $state = match ($action) {
+                'sop' => sop_state($type, $station, $level),
+                'sop-check' => sop_check($user, $type, $station, $level, (string) ($data['mode'] ?? 'measured'), (int) ($data['step_id'] ?? 0), (bool) ($data['done'] ?? false), (string) ($data['note'] ?? '')),
+                'sop-close' => sop_close($user, $type, $station, $level),
+            };
+            mobile_json(200, $state);
+        }
+    } catch (InvalidArgumentException $error) {
+        mobile_json(422, ['error' => $error->getMessage()]);
+    } catch (PDOException $error) {
+        error_log('[MOBILE FIELD] ' . $error->getMessage());
+        mobile_json(503, ['error' => 'Fitur belum siap di server (jalankan migrasi database).']);
+    }
+    mobile_json(404, ['error' => 'not_found']);
+}
+
 function handle_mobile_api(?array $user): never
 {
     if ($user === null) {
@@ -251,6 +333,10 @@ function handle_mobile_api(?array $user): never
     if (str_starts_with($action, 'push-')) {
         handle_mobile_push_api($user, $action);
     }
+    // Laporan lapangan (app/field_reports.php) dan SOP & checklist (app/sop.php).
+    if (str_starts_with($action, 'report') || str_starts_with($action, 'sop')) {
+        handle_mobile_field_api($user, $action);
+    }
     if ($action !== 'catalog') {
         mobile_json(404, ['error' => 'not_found']);
     }
@@ -261,6 +347,7 @@ function handle_mobile_api(?array $user): never
             'email' => (string) $user['email'],
             'role' => role_labels()[$user['role']] ?? (string) $user['role'],
             'point_restricted' => $restricted,
+            'can_handle' => user_has_permission($user, 'handle_alerts'),
         ],
         'levels' => [
             'normal' => 'Normal', 'watch' => 'Waspada', 'alert' => 'Siaga', 'warning' => 'Awas',
@@ -268,6 +355,8 @@ function handle_mobile_api(?array $user): never
         'stale_minutes' => 15,
         // Versi kerangka aplikasi di server: bila berbeda dari yang terpasang, aplikasi menawarkan "Perbarui".
         'build' => mobile_build_version(),
+        'report_categories' => field_report_categories(),
+        'report_statuses' => field_report_statuses(),
         'links' => [
             'web' => $restricted ? ews_landing_url($user) : '/?page=dashboard',
             'security' => '/?page=dashboard&section=security',

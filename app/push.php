@@ -272,7 +272,8 @@ function push_require_access_modules(): void
 }
 
 // Kirim ke semua pengguna berlangganan yang boleh melihat stasiun ($type: weather|river|tide|tornado).
-function push_notify_station(string $type, string $stationCode, array $message): array
+// $filter (opsional) menyaring penerima lebih lanjut, mis. hanya petugas penanganan.
+function push_notify_station(string $type, string $stationCode, array $message, ?callable $filter = null): array
 {
     $result = ['sent' => 0, 'failed' => 0, 'removed' => 0, 'users' => 0];
     if (!push_has_subscriptions()) {
@@ -287,8 +288,11 @@ function push_notify_station(string $type, string $stationCode, array $message):
     foreach ($subscriptions as $subscription) {
         $userId = (int) $subscription['user_id'];
         $key = $userId . ':' . $type . ':' . $stationCode;
+        $user = ['id' => $userId, 'name' => $subscription['name'], 'email' => $subscription['email'], 'role' => $subscription['role'], 'status' => $subscription['status']];
+        if ($filter !== null && !$filter($user)) {
+            continue;
+        }
         if (!array_key_exists($key, $access)) {
-            $user = ['id' => $userId, 'name' => $subscription['name'], 'email' => $subscription['email'], 'role' => $subscription['role'], 'status' => $subscription['status']];
             try {
                 $access[$key] = mobile_user_allowed($user) && forecast_station_for($user, $type, $stationCode) !== null;
             } catch (Throwable $error) {

@@ -280,6 +280,17 @@ Halaman detail sensor (`?page=sensor-detail&code=`) menampilkan filter tanggal (
 ### Pembaruan aplikasi tanpa unduh ulang
 - Aplikasi mobile (PWA maupun APK) selalu memuat tampilan dari server. Katalog API mengirim `build` (`mobile_build_version()`, sidik berkas `mobile/`). Bila berbeda dengan build yang sedang terbuka, muncul bilah **"Versi baru tersedia → Perbarui"**. Tombolnya memperbarui service worker lalu memuat ulang aplikasi. Pengguna juga bisa mengetuk **Akun → Periksa pembaruan aplikasi**. Cukup deploy server; APK tidak perlu di-build ulang.
 
+## Laporan lapangan
+- Di aplikasi mobile: detail stasiun → **Kirim laporan lapangan**, atau lewat Scan QR alat. Isi kategori (normal, air naik, hujan lebat, angin kencang, gangguan alat, lainnya), level dan tinggi air yang terlihat, catatan, foto (opsional), dan lokasi GPS (opsional). Foto diperkecil di perangkat. Server lalu menyimpannya ulang sebagai JPEG maks. 1600 px tanpa EXIF di `storage/uploads/field-reports/` (folder harus bisa ditulis web server). Foto hanya disajikan lewat `?page=mobile-api&action=report-photo&id=` ke pengguna yang berhak.
+- Daftar laporan ada di aplikasi (**Peringatan → Laporan lapangan**, atau `#/report`) dan di web (**Pemantauan → Laporan lapangan**). Status: Baru → Ditindaklanjuti → Selesai, dengan catatan tindak lanjut. Status bisa diubah oleh peran dengan izin menangani peringatan (operator, petugas lapangan, admin sistem).
+- Laporan baru mengirim push ke pengguna lain yang berlangganan dan berhak menangani stasiun itu. Pembuatan laporan dan perubahan status tercatat di audit.
+- API mobile (POST wajib header `X-EWS-App: 1`): `reports`, `report`, `report-photo`, `report-create` (multipart), `report-status`.
+
+## SOP & checklist respons
+- Menu web **Master data → SOP & checklist**: daftar langkah per jenis EWS dan level (Waspada/Siaga/Awas). Langkah bisa ditambah, diubah, diurutkan, dinonaktifkan, atau dihapus. Contoh langkah bawaan diisi otomatis saat tabel masih kosong.
+- Di aplikasi: detail stasiun → **Checklist SOP**. Level mengikuti status terukur. Bila stasiun normal tetapi diprediksi naik, checklist dibuka sebagai *persiapan (prediksi)*. Setiap centang membuat atau melanjutkan satu pelaksanaan (`sop_runs`, dipakai ulang hingga 48 jam) dan tercatat di `sop_checks` serta di audit (`sop.checked`/`sop.unchecked`/`sop.closed`). Riwayat pelaksanaan beserta progresnya tampil di halaman SOP web.
+- Migrasi: `20261207_01_field_reports_sop.sql` (`php bin/migrate.php`).
+
 ## Data live dari backend EWS & penyimpanan ke database
 - Isi `EWS_API_TOKEN` di `.env` (lihat `.env.example`). Alamat API bisa diganti lewat `EWS_SENSOR_API_URL`; respons di-cache `EWS_API_CACHE_SECONDS` detik (default 60) di `storage/cache/` agar backend tidak dipanggil berulang.
 - Lokasi dicocokkan ke perangkat backend (`26WDS..`, katalog `EWS_DEVICES` di `app/ews_api.php`) **tanpa bergantung kode lokasi**, sehingga database tiap server boleh berbeda. Urutan: (1) sensor lokasi dengan protokol **HTTP API** dan **Endpoint** = ID perangkat, (2) kode lokasi = ID perangkat, (3) koordinat terdekat dengan jenis bahaya sama dalam radius `EWS_MATCH_RADIUS_M` (default 2000 m).

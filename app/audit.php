@@ -117,7 +117,7 @@ function audit_action_label(string $action): string
         'user' => 'Pengguna', 'region' => 'Wilayah', 'location' => 'Lokasi', 'sensor' => 'Sensor', 'parameter' => 'Parameter',
         'threshold' => 'Ambang', 'rule' => 'Aturan', 'recipient_group' => 'Kelompok penerima', 'recipient_member' => 'Anggota penerima',
         'integration_token' => 'Token integrasi', 'ingest' => 'Ingest data', 'report' => 'Laporan', 'hazard' => 'Jenis bahaya', 'event' => 'Kejadian',
-        'auth' => 'Akun', 'settings' => 'Pengaturan',
+        'auth' => 'Akun', 'settings' => 'Pengaturan', 'field_report' => 'Laporan lapangan', 'sop' => 'SOP',
     ];
     $verbs = [
         'created' => 'dibuat', 'updated' => 'diubah', 'deleted' => 'dihapus', 'approved' => 'disetujui', 'pending' => 'diajukan',
@@ -132,6 +132,8 @@ function audit_action_label(string $action): string
         'session_revoked' => 'sesi login dikeluarkan', 'reset_requested' => 'meminta reset password',
         'wa_updated' => 'koneksi WhatsApp diubah', 'wa_cleared' => 'integrasi WhatsApp dihapus', 'wa_tested' => 'uji kirim WhatsApp',
         'wa_blast' => 'blast WhatsApp dikirim', 'wa_bot_updated' => 'bot WhatsApp diubah',
+        'status_changed' => 'status diubah', 'checked' => 'langkah dicentang', 'unchecked' => 'centang dibatalkan', 'closed' => 'checklist ditutup',
+        'step_created' => 'langkah ditambah', 'step_updated' => 'langkah diubah', 'step_moved' => 'urutan langkah diubah', 'step_deleted' => 'langkah dihapus',
     ];
 
     return ($groups[$group] ?? ucfirst($group)) . ($name !== '' ? ' ' . ($verbs[$name] ?? str_replace('_', ' ', $name)) : '');

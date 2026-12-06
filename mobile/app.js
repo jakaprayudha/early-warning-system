@@ -64,6 +64,11 @@
         forecastSummary: null, // { items, at } ringkasan prediksi semua stasiun (Beranda)
         updateReady: false, // versi kerangka aplikasi di server berbeda dari yang terpasang
         push: { checked: false, enabled: false, subscribed: false, busy: false }, // Web Push (app/push.php)
+        reports: {},        // kunci ('all' | jenis:kode | status:…) → { items, counts, canHandle, at, error }
+        report: null,       // { id, item, error } laporan yang sedang dibuka
+        draft: null,        // isian formulir laporan (bertahan saat layar dirender ulang)
+        sop: null,          // { key, data, error, busy } checklist SOP stasiun yang sedang dibuka
+        sopLevel: {},       // jenis:kode → level checklist yang dipilih pengguna
         installPrompt: null,
         timer: null,
         animateNext: false, // paksa animasi masuk pada render berikutnya
@@ -668,6 +673,7 @@
         const { name, args } = route();
         if (name !== 's') state.detail = null;
         switch (name) {
+            case 'report': return args[0] === 'new' ? renderReportForm(args[1], args[2]) : (args[0] ? renderReportDetail(args[0]) : renderReports());
             case 'ews': return renderEws(args[0]);
             case 's': return renderDetail(args[0], args[1]);
             case 'alerts': return renderAlerts();
@@ -903,6 +909,10 @@
             chartCard,
             h('h2', { class: 'section-title' }, 'Prediksi 24 jam', h('small', null, state.forecast && state.forecast.data ? 'dibuat ' + clock(state.forecast.data.generated_at) : '')),
             forecastSection(type, station),
+            h('h2', { class: 'section-title' }, 'Checklist SOP', h('small', null, sopProgressText())),
+            sopSection(type, station, status),
+            h('h2', { class: 'section-title' }, 'Laporan lapangan', h('small', null, h('a', { href: '#/report' }, 'Semua laporan'))),
+            stationReports(type, station),
             recent.length ? h('h2', { class: 'section-title' }, 'Pembacaan terakhir') : null,
             recent.length ? h('div', { class: 'card' }, h('table', { class: 'table' },
                 h('thead', null, h('tr', null, h('th', null, 'Waktu'), h('th', { class: 'num' }, type.unit), h('th', { class: 'num' }, 'Status'))),
@@ -1184,13 +1194,384 @@
                 h('b', null, item.station.name),
                 h('span', null, item.type.label + ' · ' + LEVEL_LABEL[item.status.level] + ' · ' + ago(item.status.observedAt))),
             h('span', { class: 'alert-value' }, item.status.level === 'offline' ? '—' : valueText(item.type, item.status) + ' ' + item.type.unit));
+        const reportsAll = state.reports.all;
+        if (!reportsAll || Date.now() - reportsAll.at > 120000) loadReports('all', {});
+        const newReports = reportsAll && reportsAll.counts ? reportsAll.counts.new : 0;
         append(view, [
+            h('a', { class: 'card report-link', href: '#/report' },
+                h('span', { class: 'report-link-icon', 'aria-hidden': 'true' }, '📝'),
+                h('span', { class: 'alert-body' }, h('b', null, 'Laporan lapangan'), h('span', null, newReports ? newReports + ' laporan baru belum ditindaklanjuti' : 'Kondisi dari petugas & perangkat desa')),
+                newReports ? h('span', { class: 'chip lv lv-watch' }, newReports + ' baru') : h('span', { class: 'chev', 'aria-hidden': 'true' }, '›')),
             h('h2', { class: 'section-title' }, 'Level peringatan aktif', h('small', null, String(active.length))),
             active.length ? h('div', { class: 'list' }, active.map(alertItem)) : h('div', { class: 'card empty' }, 'Semua stasiun dalam kondisi Normal.'),
             h('h2', { class: 'section-title' }, 'Gangguan data', h('small', null, String(late.length))),
             late.length ? h('div', { class: 'list' }, late.map(alertItem)) : h('div', { class: 'card empty' }, 'Semua stasiun mengirim data terbaru.'),
             h('p', { class: 'muted install-hint' }, 'Data dianggap terlambat bila pembacaan terakhir lebih dari ' + (state.catalog.stale_minutes || 15) + ' menit lalu.'),
         ]);
+    }
+
+    // ------------------------------------------------------------ laporan lapangan
+
+    const API = '/?page=mobile-api&action=';
+    const REPORT_STATUS_LEVEL = { new: 'watch', in_progress: 'alert', resolved: 'normal' };
+
+    async function loadReports(key, params) {
+        const previous = state.reports[key];
+        state.reports[key] = Object.assign({ items: null, counts: null, at: 0 }, previous, { loading: true, at: Date.now() });
+        try {
+            const query = Object.entries(params).filter(([, v]) => v).map(([k, v]) => '&' + k + '=' + encodeURIComponent(v)).join('');
+            const data = await getJSON(API + 'reports' + query);
+            state.reports[key] = { items: data.items, counts: data.counts, canHandle: data.can_handle, at: Date.now(), error: false };
+        } catch (error) {
+            state.reports[key] = Object.assign({}, previous || { items: null }, { error: true, at: Date.now() });
+        }
+        render();
+    }
+
+    function reportCard(item, compact) {
+        return h('a', { class: 'card report-card', href: '#/report/' + item.id },
+            item.photo ? h('img', { class: 'report-thumb', src: item.photo, alt: '', loading: 'lazy' }) : h('span', { class: 'report-thumb report-thumb-empty', 'aria-hidden': 'true' }, '📝'),
+            h('span', { class: 'report-body' },
+                h('b', null, item.category_label, item.level ? ' · ' + LEVEL_LABEL[item.level] : ''),
+                compact ? null : h('span', { class: 'report-station' }, item.station),
+                item.note ? h('span', { class: 'report-note' }, item.note) : null,
+                h('span', { class: 'report-meta' }, item.reporter + ' · ' + ago(item.created_at))),
+            h('span', { class: 'chip lv lv-' + REPORT_STATUS_LEVEL[item.status] }, item.status_label));
+    }
+
+    // Bagian laporan pada detail stasiun: 3 laporan terbaru + tombol kirim.
+    function stationReports(type, station) {
+        const key = type.code + ':' + station.code;
+        const entry = state.reports[key];
+        if (!entry || (!entry.loading && Date.now() - entry.at > 120000)) loadReports(key, { type: type.code, code: station.code, limit: 3 });
+        const items = entry && entry.items ? entry.items.slice(0, 3) : null;
+        return h('div', { class: 'report-section' },
+            items === null
+                ? h('div', { class: 'card empty' }, entry && entry.error ? 'Laporan gagal dimuat.' : 'Memuat laporan…')
+                : items.length ? h('div', { class: 'list' }, items.map((item) => reportCard(item, true)))
+                    : h('div', { class: 'card empty' }, 'Belum ada laporan lapangan untuk stasiun ini.'),
+            h('a', { class: 'btn', href: '#/report/new/' + type.code + '/' + encodeURIComponent(station.code) }, 'Kirim laporan lapangan'));
+    }
+
+    function renderReports() {
+        setTab('alerts');
+        setTop('Laporan lapangan', 'Dari petugas & perangkat desa', '#/alerts');
+        const filter = prefs.reportFilter || '';
+        const key = 'status:' + filter;
+        const entry = state.reports[key];
+        if (!entry || (!entry.loading && Date.now() - entry.at > 60000)) loadReports(key, { status: filter, limit: 50 });
+        const counts = (entry && entry.counts) || (state.reports.all && state.reports.all.counts) || {};
+        const statuses = state.catalog.report_statuses || {};
+        const filters = [['', 'Semua']].concat(Object.entries(statuses));
+        append(view, [
+            h('div', { class: 'chips-row' }, filters.map(([value, label]) => h('button', {
+                type: 'button',
+                class: 'filter-chip' + (filter === value ? ' is-active' : ''),
+                onclick: () => {
+                    prefs.reportFilter = value;
+                    writeJSON(PREF_KEY, prefs);
+                    render();
+                },
+            }, label, value && counts[value] ? ' (' + counts[value] + ')' : ''))),
+            !entry || entry.items === null
+                ? h('div', { class: 'card empty' }, entry && entry.error ? 'Laporan gagal dimuat. Periksa koneksi.' : 'Memuat laporan…')
+                : entry.items.length ? h('div', { class: 'list' }, entry.items.map((item) => reportCard(item, false)))
+                    : h('div', { class: 'card empty' }, filter ? 'Tidak ada laporan dengan status ini.' : 'Belum ada laporan lapangan.'),
+            h('p', { class: 'muted install-hint' }, 'Kirim laporan dari halaman detail stasiun (tab EWS → pilih stasiun → Kirim laporan lapangan) atau setelah scan QR alat.'),
+        ]);
+    }
+
+    async function loadReport(id) {
+        state.report = { id, item: null, error: false };
+        try {
+            const data = await getJSON(API + 'report&id=' + encodeURIComponent(id));
+            state.report = { id, item: data.item, canHandle: data.can_handle, error: false };
+        } catch (error) {
+            state.report = { id, item: null, error: true };
+        }
+        render();
+    }
+
+    function renderReportDetail(id) {
+        setTab('alerts');
+        setTop('Laporan #' + id, 'Laporan lapangan', '#/report');
+        if (!state.report || state.report.id !== id) {
+            loadReport(id);
+            return append(view, [h('div', { class: 'card empty' }, 'Memuat laporan…')]);
+        }
+        if (!state.report.item) return append(view, [h('div', { class: 'card empty' }, 'Laporan tidak ditemukan atau bukan bagian dari akses Anda.')]);
+        const item = state.report.item;
+        const found = findStation(item.type, item.code);
+        const decimals = found ? DECIMALS[found.type.unit] ?? 1 : 1;
+        const rows = [
+            ['Stasiun', found ? h('a', { href: '#/s/' + item.type + '/' + encodeURIComponent(item.code) }, item.station) : item.station],
+            ['Jenis laporan', item.category_label],
+            item.level ? ['Tingkat terlihat', chip(item.level)] : null,
+            item.value !== null ? ['Nilai terlihat', fmt(item.value, decimals) + (found ? ' ' + found.type.unit : '')] : null,
+            ['Pelapor', item.reporter],
+            ['Waktu', new Date(item.created_at).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })],
+            item.lat !== null ? ['Lokasi pelapor', h('a', { href: 'https://www.google.com/maps/search/?api=1&query=' + item.lat + ',' + item.lng, target: '_blank', rel: 'noopener' }, fmt(item.lat, 5) + ', ' + fmt(item.lng, 5) + (item.accuracy ? ' (±' + item.accuracy + ' m)' : ''))] : null,
+        ].filter(Boolean);
+        const handle = state.report.canHandle ? reportHandleForm(item) : null;
+        append(view, [
+            item.photo ? h('a', { class: 'report-photo', href: item.photo, target: '_blank', rel: 'noopener' }, h('img', { src: item.photo, alt: 'Foto laporan' })) : null,
+            h('section', { class: 'card report-detail' },
+                h('div', { class: 'report-detail-head' }, h('b', null, item.category_label), h('span', { class: 'chip lv lv-' + REPORT_STATUS_LEVEL[item.status] }, item.status_label)),
+                item.note ? h('p', { class: 'report-detail-note' }, item.note) : null,
+                h('dl', { class: 'report-facts' }, rows.map(([label, value]) => [h('dt', null, label), h('dd', null, value)]))),
+            item.handler || item.response_note ? h('section', { class: 'card report-detail' },
+                h('div', { class: 'report-detail-head' }, h('b', null, 'Tindak lanjut')),
+                item.response_note ? h('p', { class: 'report-detail-note' }, item.response_note) : null,
+                item.handler ? h('p', { class: 'muted' }, item.handler + ' · ' + new Date(item.handled_at).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })) : null) : null,
+            handle,
+        ]);
+    }
+
+    function reportHandleForm(item) {
+        const note = h('textarea', { rows: 3, maxlength: 2000, placeholder: 'Catatan tindak lanjut (opsional)' });
+        const statuses = state.catalog.report_statuses || {};
+        let chosen = item.status;
+        const buttons = Object.entries(statuses).map(([value, label]) => h('button', {
+            type: 'button',
+            class: 'filter-chip' + (value === chosen ? ' is-active' : ''),
+            onclick: (event) => {
+                chosen = value;
+                event.currentTarget.parentNode.querySelectorAll('button').forEach((b) => b.classList.toggle('is-active', b === event.currentTarget));
+            },
+        }, label));
+        const save = h('button', { class: 'btn', type: 'button' }, 'Simpan tindak lanjut');
+        save.addEventListener('click', async () => {
+            save.disabled = true;
+            try {
+                const data = await postJSON('report-status', { id: item.id, status: chosen, note: note.value });
+                state.report.item = data.item;
+                state.reports = {};
+                toast('Status laporan diperbarui.');
+            } catch (error) {
+                toast(error.body && error.body.error ? error.body.error : 'Gagal menyimpan. Periksa koneksi.', 'warning');
+            }
+            render();
+        });
+        return h('section', { class: 'card report-form' },
+            h('b', null, 'Tindak lanjuti laporan'),
+            h('div', { class: 'chips-row' }, buttons),
+            note, save);
+    }
+
+    // Perkecil foto di perangkat (maks. 1600 px, JPEG) sebelum diunggah.
+    async function shrinkPhoto(file) {
+        try {
+            const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+            const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.round(bitmap.width * scale);
+            canvas.height = Math.round(bitmap.height * scale);
+            canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+            const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.82));
+            return blob || file;
+        } catch (error) {
+            return file;
+        }
+    }
+    function dataUrl(blob) {
+        return new Promise((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = () => resolve(null);
+            reader.readAsDataURL(blob);
+        });
+    }
+
+    function renderReportForm(typeCode, code) {
+        setTab('ews');
+        const found = findStation(typeCode, code);
+        if (!found) {
+            setTop('Kirim laporan', null, '#/report');
+            return append(view, [h('div', { class: 'card empty' }, 'Stasiun tidak ditemukan atau bukan bagian dari akses Anda.')]);
+        }
+        const { type, station } = found;
+        const back = '#/s/' + type.code + '/' + encodeURIComponent(station.code);
+        setTop('Kirim laporan', station.name, back);
+        const key = type.code + ':' + station.code;
+        if (!state.draft || state.draft.key !== key) {
+            state.draft = { key, category: '', level: '', value: '', note: '', photo: null, preview: null, gps: true, sending: false };
+        }
+        const draft = state.draft;
+        const categories = state.catalog.report_categories || {};
+        const chipGroup = (options, field) => h('div', { class: 'chips-row' }, options.map(([value, label]) => h('button', {
+            type: 'button',
+            class: 'filter-chip' + (draft[field] === value ? ' is-active' : ''),
+            onclick: () => {
+                draft[field] = draft[field] === value && field === 'level' ? '' : value;
+                render();
+            },
+        }, label)));
+        const value = h('input', { type: 'number', inputmode: 'decimal', step: 'any', value: draft.value, placeholder: 'Mis. ' + fmt(station.thresholds && station.thresholds.watch ? station.thresholds.watch.value : 0, DECIMALS[type.unit] ?? 1) });
+        value.addEventListener('input', () => { draft.value = value.value; });
+        const note = h('textarea', { rows: 4, maxlength: 2000, placeholder: 'Ceritakan kondisi di lapangan: ketinggian air, sumbatan, kerusakan alat, warga terdampak…' });
+        note.value = draft.note;
+        note.addEventListener('input', () => { draft.note = note.value; });
+        const photoInput = h('input', { type: 'file', accept: 'image/*', capture: 'environment', class: 'visually-hidden', id: 'reportPhoto' });
+        photoInput.addEventListener('change', async () => {
+            const file = photoInput.files && photoInput.files[0];
+            if (!file) return;
+            draft.photo = await shrinkPhoto(file);
+            draft.preview = await dataUrl(draft.photo);
+            render();
+        });
+        const gps = h('input', { type: 'checkbox', checked: draft.gps });
+        gps.addEventListener('change', () => { draft.gps = gps.checked; });
+        const send = h('button', { class: 'btn', type: 'button', disabled: draft.sending }, draft.sending ? 'Mengirim…' : 'Kirim laporan');
+        send.addEventListener('click', () => submitReport(type, station));
+        append(view, [
+            h('section', { class: 'card report-form' },
+                h('label', { class: 'form-label' }, 'Jenis laporan'),
+                chipGroup(Object.entries(categories), 'category'),
+                h('label', { class: 'form-label' }, 'Tingkat yang terlihat ', h('small', null, '(opsional)')),
+                chipGroup([['normal', 'Normal'], ['watch', 'Waspada'], ['alert', 'Siaga'], ['warning', 'Awas']], 'level'),
+                h('label', { class: 'form-label' }, type.metric_label + ' yang terlihat ', h('small', null, '(opsional, ' + type.unit + ')')),
+                value,
+                h('label', { class: 'form-label' }, 'Catatan'),
+                note,
+                h('label', { class: 'form-label' }, 'Foto ', h('small', null, '(opsional)')),
+                draft.preview
+                    ? h('div', { class: 'photo-preview' }, h('img', { src: draft.preview, alt: 'Pratinjau foto' }),
+                        h('button', { type: 'button', class: 'btn btn-ghost', onclick: () => { draft.photo = null; draft.preview = null; render(); } }, 'Hapus foto'))
+                    : h('label', { class: 'btn btn-ghost photo-pick', for: 'reportPhoto' }, '📷 Ambil / pilih foto'),
+                photoInput,
+                h('label', { class: 'check-row' }, gps, h('span', null, 'Sertakan lokasi saya (GPS)', h('small', null, 'Membantu petugas menemukan titik yang Anda laporkan')))),
+            send,
+            h('p', { class: 'muted install-hint' }, 'Laporan dikirim ke petugas penanganan dan tampil di dashboard web. Foto diperkecil dan metadata lokasinya dihapus sebelum dikirim.'),
+        ]);
+    }
+
+    function currentPosition() {
+        return new Promise((resolve) => {
+            if (!navigator.geolocation) return resolve(null);
+            navigator.geolocation.getCurrentPosition((pos) => resolve(pos.coords), () => resolve(null), { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
+        });
+    }
+
+    async function submitReport(type, station) {
+        const draft = state.draft;
+        if (!draft.category) return toast('Pilih jenis laporan dulu.', 'watch');
+        if (draft.note.trim().length < 3 && !draft.photo) return toast('Tulis catatan singkat atau lampirkan foto.', 'watch');
+        draft.sending = true;
+        render();
+        const form = new FormData();
+        form.append('type', type.code);
+        form.append('code', station.code);
+        form.append('category', draft.category);
+        form.append('level', draft.level);
+        form.append('value', draft.value);
+        form.append('note', draft.note);
+        if (draft.gps) {
+            const coords = await currentPosition();
+            if (coords) {
+                form.append('lat', coords.latitude);
+                form.append('lng', coords.longitude);
+                form.append('accuracy', coords.accuracy);
+            }
+        }
+        if (draft.photo) form.append('photo', draft.photo, 'laporan.jpg');
+        try {
+            const response = await fetch(API + 'report-create', { method: 'POST', credentials: 'same-origin', headers: { 'X-EWS-App': '1', Accept: 'application/json' }, body: form });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(data.error || 'HTTP ' + response.status);
+            state.draft = null;
+            state.reports = {};
+            state.report = { id: String(data.item.id), item: data.item, canHandle: state.catalog.user.can_handle };
+            toast('Laporan terkirim. Terima kasih!');
+            location.hash = '#/report/' + data.item.id;
+        } catch (error) {
+            draft.sending = false;
+            toast(navigator.onLine ? (error.message || 'Laporan gagal dikirim.') : 'Tidak ada koneksi. Laporan belum terkirim, coba lagi.', 'warning');
+            render();
+        }
+    }
+
+    // ------------------------------------------------------------ SOP & checklist
+
+    function sopProgressText() {
+        const data = state.sop && state.sop.data;
+        if (!data || !data.steps.length) return '';
+        return data.steps.filter((step) => step.done).length + '/' + data.steps.length + ' langkah';
+    }
+
+    function sopSection(type, station, status) {
+        const stationKey = type.code + ':' + station.code;
+        const measured = ['watch', 'alert', 'warning'].includes(status.level) ? status.level
+            : (status.level === 'stale' && ['watch', 'alert', 'warning'].includes(status.measured) ? status.measured : null);
+        const forecast = state.forecast && state.forecast.key === stationKey && state.forecast.data ? state.forecast.data : null;
+        const predicted = forecast && forecast.summary && RANK[forecast.summary.level] >= RANK.watch ? forecast.summary.level : null;
+        const level = state.sopLevel[stationKey] || measured || predicted || 'watch';
+        const mode = measured === level ? 'measured' : (predicted === level ? 'forecast' : 'measured');
+        const key = stationKey + ':' + level;
+        if (!state.sop || state.sop.key !== key) {
+            state.sop = { key, data: null, error: false, busy: false };
+            getJSON(API + 'sop&type=' + type.code + '&code=' + encodeURIComponent(station.code) + '&level=' + level)
+                .then((data) => { if (state.sop.key === key) state.sop.data = data; })
+                .catch(() => { if (state.sop.key === key) state.sop.error = true; })
+                .finally(() => render());
+        }
+        const lead = measured
+            ? 'Status terukur ' + LEVEL_LABEL[measured] + '. Kerjakan dan centang langkah SOP berikut.'
+            : predicted
+                ? 'Persiapan: stasiun diprediksi ' + LEVEL_LABEL[predicted] + (forecast.summary.first && forecast.summary.first[predicted] ? ' ± ' + clock(forecast.summary.first[predicted]) : '') + '.'
+                : 'Tidak ada status bahaya saat ini. Lihat langkah SOP per level.';
+        const tabs = h('div', { class: 'chips-row' }, ['watch', 'alert', 'warning'].map((lv) => h('button', {
+            type: 'button',
+            class: 'filter-chip lv-tab lv-' + lv + (lv === level ? ' is-active' : ''),
+            onclick: () => { state.sopLevel[stationKey] = lv; render(); },
+        }, LEVEL_LABEL[lv], lv === measured ? ' •' : '')));
+        const sop = state.sop;
+        let body;
+        if (!sop.data) body = h('p', { class: 'empty' }, sop.error ? 'Checklist gagal dimuat.' : 'Memuat checklist…');
+        else if (!sop.data.steps.length) body = h('p', { class: 'empty' }, 'Belum ada langkah SOP untuk level ini. Atur di web: Master data → SOP & checklist.');
+        else {
+            body = h('div', { class: 'sop-steps' }, sop.data.steps.map((step) => h('button', {
+                type: 'button',
+                class: 'sop-step' + (step.done ? ' is-done' : ''),
+                disabled: sop.busy,
+                'aria-pressed': step.done ? 'true' : 'false',
+                onclick: () => toggleSop(type, station, level, mode, step),
+            },
+            h('span', { class: 'sop-box', 'aria-hidden': 'true' }, step.done ? '✓' : ''),
+            h('span', null, step.title, step.done ? h('small', null, step.by + ' · ' + clock(step.at)) : null))));
+        }
+        const run = sop.data && sop.data.run;
+        return h('section', { class: 'card sop-card lv lv-' + (measured || predicted || 'normal') },
+            h('p', { class: 'sop-lead' }, lead),
+            tabs,
+            body,
+            run ? h('p', { class: 'muted sop-run' }, 'Dimulai ' + run.started_by + ' · ' + clock(run.started_at) + (run.mode === 'forecast' ? ' (persiapan dari prediksi)' : '')) : null,
+            run ? h('button', { type: 'button', class: 'btn btn-ghost', disabled: sop.busy, onclick: () => closeSop(type, station, level) }, 'Tutup checklist (situasi tertangani)') : null);
+    }
+
+    async function toggleSop(type, station, level, mode, step) {
+        state.sop.busy = true;
+        render();
+        try {
+            state.sop.data = await postJSON('sop-check', { type: type.code, code: station.code, level, mode, step_id: step.id, done: !step.done });
+        } catch (error) {
+            toast('Checklist gagal disimpan. Periksa koneksi.', 'warning');
+        }
+        state.sop.busy = false;
+        render();
+    }
+
+    async function closeSop(type, station, level) {
+        if (!window.confirm('Tutup checklist ' + LEVEL_LABEL[level] + ' untuk ' + station.name + '? Checklist berikutnya dimulai dari awal.')) return;
+        state.sop.busy = true;
+        render();
+        try {
+            state.sop.data = await postJSON('sop-close', { type: type.code, code: station.code, level });
+            toast('Checklist ditutup.');
+        } catch (error) {
+            toast('Gagal menutup checklist.', 'warning');
+        }
+        state.sop.busy = false;
+        render();
     }
 
     // ------------------------------------------------------------ peta

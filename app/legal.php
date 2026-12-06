@@ -158,7 +158,9 @@ function render_legal_page(string $page, ?array $user, ?string $message = null, 
             <li><strong>Lokasi GPS</strong>: <em>hanya jika Anda mencentang</em> "Sertakan lokasi GPS perangkat" saat login. Lokasi diambil sekali saat login untuk catatan keamanan, tidak dilacak terus-menerus.</li>
             <li><strong>Catatan aktivitas</strong>: login, logout, login gagal, serta perubahan data yang Anda lakukan di sistem (log audit).</li>
             <li><strong>Langganan pemberitahuan push</strong>: <em>hanya jika Anda mengaktifkan</em> "Pemberitahuan peringatan" di aplikasi. Kami menyimpan alamat langganan push dari browser beserta kunci enkripsinya dan jenis browser, untuk mengirim peringatan ke perangkat itu. Isi pemberitahuan dienkripsi sehingga tidak dapat dibaca penyedia layanan push.</li>
-            <li><strong>Kamera</strong>: dipakai hanya saat Anda membuka fitur <em>Scan QR alat</em>. Gambar kamera diproses langsung di perangkat untuk membaca kode QR dan tidak dikirim atau disimpan di server.</li>
+            <li><strong>Laporan lapangan</strong>: <em>hanya jika Anda mengirim laporan</em> dari aplikasi. Kami menyimpan catatan, kategori, tinggi air yang terlihat, foto (jika dilampirkan), dan lokasi GPS saat melapor (jika Anda mencentang "Sertakan lokasi saya"), beserta nama pelapor. Foto diperkecil dan disimpan ulang di server sehingga metadata kamera (EXIF, termasuk lokasi di dalam foto) terhapus. Laporan hanya dapat dilihat petugas yang berwenang atas stasiun tersebut.</li>
+            <li><strong>Checklist SOP</strong>: saat Anda mencentang langkah SOP, nama Anda dan waktu centang dicatat untuk pertanggungjawaban respons.</li>
+            <li><strong>Kamera</strong>: dipakai hanya saat Anda membuka fitur <em>Scan QR alat</em> (gambar diproses langsung di perangkat dan tidak dikirim ke server) atau saat Anda sendiri memotret foto untuk laporan lapangan.</li>
         </ul>
         <p>Data sensor EWS (curah hujan, tinggi muka air, pasang surut, kecepatan angin) bukan data pribadi.</p>
 
@@ -221,6 +223,7 @@ function render_legal_page(string $page, ?array $user, ?string $message = null, 
         <h2>Yang tetap disimpan</h2>
         <ul>
             <li>Catatan audit perubahan data yang pernah Anda lakukan di sistem (misalnya mengubah data stasiun atau menangani peringatan), <strong>tanpa tautan ke akun Anda</strong>, untuk pertanggungjawaban sistem.</li>
+            <li>Laporan lapangan (catatan, foto, lokasi) dan centang checklist SOP yang pernah Anda kirim, <strong>tanpa tautan ke akun Anda</strong>, karena menjadi bagian dari catatan penanganan kejadian.</li>
             <li>Data sensor EWS dan riwayat kejadian peringatan, karena bukan data pribadi.</li>
         </ul>
         <p>Penghapusan berlaku <strong>langsung dan permanen</strong>. Untuk memakai layanan lagi, Anda perlu mendaftar ulang dan menunggu persetujuan administrator.</p>
