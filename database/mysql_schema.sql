@@ -540,3 +540,18 @@ INSERT IGNORE INTO hazard_types (code, name, description, icon, color, default_u
     ('coastal_tide', 'Pasang surut pantai/muara', 'Pasang tinggi dan genangan pesisir atau muara.', '≈', '#278F91', 'm', 1, UNIX_TIMESTAMP(), UNIX_TIMESTAMP());
 
 SET FOREIGN_KEY_CHECKS = 1;
+CREATE TABLE IF NOT EXISTS ews_forecasts (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    ews_type VARCHAR(20) NOT NULL,
+    station_code VARCHAR(60) NOT NULL,
+    issued_at BIGINT NOT NULL,
+    target_at BIGINT NOT NULL,
+    value DOUBLE NOT NULL,
+    lower_value DOUBLE NOT NULL,
+    upper_value DOUBLE NOT NULL,
+    model VARCHAR(20) NOT NULL DEFAULT '',
+    UNIQUE KEY ews_forecasts_run (ews_type, station_code, issued_at, target_at),
+    INDEX ews_forecasts_target (ews_type, station_code, target_at),
+    INDEX ews_forecasts_issued (issued_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+

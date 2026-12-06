@@ -183,6 +183,26 @@ function handle_mobile_api(?array $user): never
         mobile_json(403, ['error' => 'forbidden']);
     }
     $action = $_GET['action'] ?? 'catalog';
+    // Prediksi 24 jam (app/forecast.php): satu stasiun, atau ringkasan semua stasiun pengguna.
+    if ($action === 'forecast') {
+        $type = is_string($_GET['type'] ?? null) ? $_GET['type'] : '';
+        $code = is_string($_GET['code'] ?? null) ? $_GET['code'] : '';
+        $station = forecast_station_for($user, $type, $code);
+        if ($station === null) {
+            mobile_json(404, ['error' => 'not_found']);
+        }
+        set_time_limit(90);
+        try {
+            mobile_json(200, forecast_get($type, $station, mobile_station_thresholds($type, $station)));
+        } catch (Throwable $error) {
+            error_log('[FORECAST] ' . $type . ' ' . $code . ': ' . $error->getMessage());
+            mobile_json(502, ['error' => 'forecast_unavailable']);
+        }
+    }
+    if ($action === 'forecast-summary') {
+        set_time_limit(180);
+        mobile_json(200, ['generated_at' => forecast_iso(time()), 'items' => forecast_summary_for($user)]);
+    }
     if ($action !== 'catalog') {
         mobile_json(404, ['error' => 'not_found']);
     }
@@ -198,6 +218,8 @@ function handle_mobile_api(?array $user): never
             'normal' => 'Normal', 'watch' => 'Waspada', 'alert' => 'Siaga', 'warning' => 'Awas',
         ],
         'stale_minutes' => 15,
+        // Versi kerangka aplikasi di server: bila berbeda dari yang terpasang, aplikasi menawarkan "Perbarui".
+        'build' => mobile_build_version(),
         'links' => [
             'web' => $restricted ? ews_landing_url($user) : '/?page=dashboard',
             'security' => '/?page=dashboard&section=security',

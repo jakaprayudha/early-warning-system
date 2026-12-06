@@ -49,6 +49,7 @@ require dirname(__DIR__) . '/app/landing_views.php';
 require dirname(__DIR__) . '/app/mobile.php';
 require dirname(__DIR__) . '/app/legal.php';
 require dirname(__DIR__) . '/app/app_download.php';
+require dirname(__DIR__) . '/app/forecast.php';
 
 header('X-Content-Type-Options: nosniff');
 header('X-Frame-Options: DENY');

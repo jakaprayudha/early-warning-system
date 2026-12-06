@@ -248,6 +248,23 @@ Halaman detail sensor (`?page=sensor-detail&code=`) menampilkan filter tanggal (
 - Upload ke Google Play Store: lihat **[android/PLAY_STORE.md](android/PLAY_STORE.md)**. File yang di-upload adalah AAB dari `./gradlew bundleRelease`.
 - Verifikasi domain memakai **`public/.well-known/assetlinks.json`** yang berisi sidik jari SHA-256 kunci tersebut. Pastikan `https://deliserdang.ewsconnect.com/.well-known/assetlinks.json` bisa diakses (HTTP 200, JSON). Kalau belum bisa, aplikasi tetap jalan tapi muncul bilah alamat Chrome di atas.
 
+## Prediksi 24 jam (forecasting)
+- Modul **`app/forecast.php`** membuat prediksi per jam untuk 24 jam ke depan bagi setiap stasiun EWS. Basis pengetahuannya: riwayat `sensor_readings` hingga 60 hari (dirata-rata per jam, angin pakai maksimum), pembacaan realtime terakhir alat, dan prakiraan eksternal: **Google Weather API** bila `GOOGLE_WEATHER_API_KEY` diisi, atau **Open-Meteo** (gratis, tanpa key) untuk hujan/angin dan Open-Meteo Marine untuk tinggi muka laut.
+- Model per jenis EWS:
+  - **Pasang surut**: harmonik pasang surut (M2, K1, M4, lalu O1/S2/N2 bila riwayat cukup), atau model laut eksternal yang dikalibrasi ke stasiun. Model dipilih dari uji 12 jam terakhir. Selisih aktual (surge) saat ini diteruskan dan meluruh dalam 12 jam.
+  - **Sungai**: regresi respons hujan → tinggi muka air dari riwayat stasiun, dijalankan maju memakai prakiraan hujan.
+  - **Cuaca**: prakiraan hujan eksternal yang dikoreksi faktor bias dari perbandingan dengan data stasiun.
+  - **Tornado**: kalibrasi linear hembusan angin prakiraan terhadap angin terukur.
+  - Bila data kurang: persistensi (nilai terakhir).
+- Setiap titik punya rentang 90% (±1,64 × RMSE), level menurut ambang yang sama dengan monitoring, dan perkiraan waktu mulai Waspada/Siaga/Awas. Hasil di-cache 30 menit di `storage/cache/forecast/`.
+- Setiap prediksi disimpan ke tabel **`ews_forecasts`** (migrasi `database/migrations/20261206_01_ews_forecasts.sql`, jalankan `php bin/migrate.php`). Setelah waktunya lewat, prediksi dibandingkan dengan data aktual untuk menampilkan akurasi (MAE 1–6 jam dan 7–24 jam). Data lebih dari 45 hari dibersihkan otomatis.
+- Cron tiap jam untuk memperbarui semua stasiun: `5 * * * * php /path/bin/forecast-ews.php` (opsi `--type=weather|river|tide|tornado`). Agar model langsung akurat di server baru, isi riwayat dulu dengan `php bin/sync-ews.php --days=31`.
+- API mobile: `?page=mobile-api&action=forecast&type=…&code=…` (detail satu stasiun) dan `action=forecast-summary` (ringkasan semua stasiun yang boleh dilihat pengguna). Hak akses sama dengan monitoring.
+- Di aplikasi mobile: bagian **Prediksi 24 jam** di detail stasiun (grafik terukur + prediksi + rentang, puncak, waktu mencapai level, model, dan akurasi) dan daftar stasiun yang diprediksi mencapai Waspada atau lebih di **Beranda**.
+
+### Pembaruan aplikasi tanpa unduh ulang
+- Aplikasi mobile (PWA maupun APK) selalu memuat tampilan dari server. Katalog API mengirim `build` (`mobile_build_version()`, sidik berkas `mobile/`). Bila berbeda dengan build yang sedang terbuka, muncul bilah **"Versi baru tersedia → Perbarui"**. Tombolnya memperbarui service worker lalu memuat ulang aplikasi. Pengguna juga bisa mengetuk **Akun → Periksa pembaruan aplikasi**. Cukup deploy server; APK tidak perlu di-build ulang.
+
 ## Data live dari backend EWS & penyimpanan ke database
 - Isi `EWS_API_TOKEN` di `.env` (lihat `.env.example`). Alamat API bisa diganti lewat `EWS_SENSOR_API_URL`; respons di-cache `EWS_API_CACHE_SECONDS` detik (default 60) di `storage/cache/` agar backend tidak dipanggil berulang.
 - Lokasi dicocokkan ke perangkat backend (`26WDS..`, katalog `EWS_DEVICES` di `app/ews_api.php`) **tanpa bergantung kode lokasi**, sehingga database tiap server boleh berbeda. Urutan: (1) sensor lokasi dengan protokol **HTTP API** dan **Endpoint** = ID perangkat, (2) kode lokasi = ID perangkat, (3) koordinat terdekat dengan jenis bahaya sama dalam radius `EWS_MATCH_RADIUS_M` (default 2000 m).

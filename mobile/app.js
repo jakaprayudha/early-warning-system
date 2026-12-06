@@ -60,6 +60,9 @@
         auth: 'unknown',    // unknown | ok | login | forbidden
         known: {},          // jenis:kode → level terakhir (untuk deteksi kenaikan level)
         detail: null,       // { key, rows, at } riwayat stasiun yang sedang dibuka
+        forecast: null,     // { key, data, at, error } prediksi 24 jam stasiun yang sedang dibuka
+        forecastSummary: null, // { items, at } ringkasan prediksi semua stasiun (Beranda)
+        updateReady: false, // versi kerangka aplikasi di server berbeda dari yang terpasang
         installPrompt: null,
         timer: null,
         animateNext: false, // paksa animasi masuk pada render berikutnya
@@ -321,6 +324,7 @@
             if (firstLoad && state.catalog !== null) clearCache();
             state.catalog = catalog;
             state.auth = 'ok';
+            checkBuild(catalog.build, manual);
             const results = await Promise.allSettled(catalog.types.map((type) => getJSON(type.feed)));
             let failed = 0;
             catalog.types.forEach((type, index) => {
@@ -338,7 +342,7 @@
             detectChanges(firstLoad);
             saveCache();
             setNet(failed ? 'Sebagian data sensor gagal dimuat (' + failed + ' jenis EWS). Menampilkan data terakhir.' : null, failed > 0);
-            if (manual) toast('Data diperbarui ' + clock(new Date().toISOString()));
+            if (manual && manual !== 'check') toast('Data diperbarui ' + clock(new Date().toISOString()));
         } catch (error) {
             if (error.auth) {
                 state.auth = error.auth;
@@ -353,7 +357,61 @@
             refreshBtn.classList.remove('spinning');
             app.classList.remove('is-loading');
             render();
-            if (state.detail && state.auth === 'ok') loadDetail(false);
+            if (state.detail && state.auth === 'ok') {
+                loadDetail(false);
+                loadForecast(manual === true);
+            }
+            if (state.auth === 'ok') loadForecastSummary(manual);
+        }
+    }
+
+    // ------------------------------------------------------------ prediksi & pembaruan aplikasi
+
+    const BUILD = (document.querySelector('meta[name="app-build"]') || {}).content || '';
+    function checkBuild(serverBuild, manual) {
+        const ready = Boolean(serverBuild && BUILD && serverBuild !== BUILD);
+        if (ready && !state.updateReady) toast('Versi baru EWS Monitor tersedia. Ketuk "Perbarui".');
+        state.updateReady = ready;
+        updateBar.hidden = !ready;
+        if (manual === 'check' && !ready) toast('Aplikasi sudah versi terbaru (build ' + BUILD + ').');
+    }
+    // Muat ulang ke versi terbaru: service worker baru diaktifkan dulu bila ada, lalu halaman dimuat ulang.
+    async function applyUpdate() {
+        updateBtn.disabled = true;
+        updateBtn.textContent = 'Memperbarui…';
+        try {
+            if ('serviceWorker' in navigator) {
+                const registration = await navigator.serviceWorker.getRegistration('/?page=mobile');
+                if (registration) await registration.update();
+            }
+        } catch (error) { /* tetap muat ulang */ }
+        window.location.reload();
+    }
+
+    async function loadForecastSummary(force) {
+        const fresh = state.forecastSummary && Date.now() - state.forecastSummary.at < 10 * 60000;
+        if (fresh && !force) return;
+        try {
+            const data = await getJSON('/?page=mobile-api&action=forecast-summary');
+            state.forecastSummary = { items: Array.isArray(data.items) ? data.items : [], at: Date.now() };
+            if (route().name === 'home') render();
+        } catch (error) { /* ringkasan prediksi opsional */ }
+    }
+
+    async function loadForecast(force) {
+        const target = state.detail;
+        if (!target) return;
+        const key = target.key;
+        if (!force && state.forecast && state.forecast.key === key && state.forecast.data && Date.now() - state.forecast.at < 10 * 60000) return;
+        if (!state.forecast || state.forecast.key !== key) state.forecast = { key, data: null, at: 0, error: false };
+        try {
+            const data = await getJSON('/?page=mobile-api&action=forecast&type=' + encodeURIComponent(target.type) + '&code=' + encodeURIComponent(target.code));
+            if (!state.forecast || state.forecast.key !== key) return;
+            state.forecast = { key, data, at: Date.now(), error: false };
+        } catch (error) {
+            if (state.forecast && state.forecast.key === key) state.forecast.error = true;
+        } finally {
+            if (state.detail && state.detail.key === key) render();
         }
     }
 
@@ -443,6 +501,9 @@
     const refreshBtn = document.getElementById('refreshBtn');
     const scanBtn = document.getElementById('scanBtn');
     const netbar = document.getElementById('netbar');
+    const updateBar = document.getElementById('updateBar');
+    const updateBtn = document.getElementById('updateBtn');
+    updateBtn.addEventListener('click', applyUpdate);
     const toastBox = document.getElementById('toast');
     const alertBadge = document.getElementById('alertBadge');
     const tabbar = document.getElementById('tabbar');
@@ -602,7 +663,44 @@
             attention.length
                 ? h('div', { class: 'list' }, attention.slice(0, 8).map(stationRow))
                 : h('div', { class: 'card empty' }, 'Tidak ada stasiun berstatus Waspada, Siaga, atau Awas.'),
+            forecastHome(),
         ]);
+    }
+
+    // Beranda: stasiun yang diprediksi mencapai Waspada atau lebih dalam 24 jam.
+    function forecastHome() {
+        const summary = state.forecastSummary;
+        const title = h('h2', { class: 'section-title' }, 'Prediksi 24 jam');
+        if (!summary) return h('div', { class: 'fc-home' }, title, h('div', { class: 'card empty' }, 'Memuat prediksi…'));
+        const known = new Set(allStations().map((item) => item.type.code + ':' + item.station.code));
+        const items = summary.items.filter((item) => known.has(item.type + ':' + item.code));
+        const risky = items.filter((item) => RANK[item.level] >= RANK.watch)
+            .sort((a, b) => RANK[b.level] - RANK[a.level] || String(firstTime(a)).localeCompare(String(firstTime(b))));
+        title.appendChild(h('small', null, items.length + ' stasiun dianalisis'));
+        if (!risky.length) {
+            return h('div', { class: 'fc-home' }, title, h('div', { class: 'card empty fc-calm' }, items.length
+                ? 'Tidak ada stasiun yang diprediksi naik ke Waspada atau lebih dalam 24 jam ke depan.'
+                : 'Belum ada prediksi untuk stasiun Anda.'));
+        }
+        return h('div', { class: 'fc-home' }, title, h('div', { class: 'list' }, risky.slice(0, 8).map((item) => {
+            const found = findStation(item.type, item.code);
+            const type = found ? found.type : { short: item.type, unit: item.unit };
+            const when = firstTime(item);
+            return h('a', { class: 'card station fc-row lv lv-' + item.level, href: '#/s/' + item.type + '/' + encodeURIComponent(item.code) },
+                h('span', { class: 'station-name' }, item.name),
+                h('span', { class: 'station-value' },
+                    h('b', null, item.peak ? fmt(item.peak.v, item.decimals) : '—', h('small', null, item.unit)),
+                    chip(item.level, 'Prediksi ' + LEVEL_LABEL[item.level])),
+                h('span', { class: 'station-meta' }, type.short + ' · ' + (when ? 'mulai ± ' + clock(when) + ' (' + inHours(when) + ')' : '') + (item.peak ? ' · puncak ' + clock(item.peak.t) : '')));
+        })));
+    }
+    function firstTime(item) {
+        const first = item.first || {};
+        return first.watch || first.alert || first.warning || null;
+    }
+    function inHours(iso) {
+        const hours = Math.round((Date.parse(iso) - Date.now()) / 3600000);
+        return hours <= 0 ? 'segera' : hours + ' jam lagi';
     }
 
     function typeCard(type) {
@@ -678,6 +776,7 @@
         if (!state.detail || state.detail.key !== key) {
             state.detail = { key, type: type.code, code: station.code, rows: null, at: null, error: false };
             loadDetail(false);
+            loadForecast(false);
         }
         const status = statusOf(type, station);
         const row = status.row || {};
@@ -721,6 +820,8 @@
             extras.length ? h('div', { class: 'metrics' }, extras) : null,
             h('h2', { class: 'section-title' }, 'Grafik', h('small', null, rows.length ? rows.length + ' pembacaan' : '')),
             chartCard,
+            h('h2', { class: 'section-title' }, 'Prediksi 24 jam', h('small', null, state.forecast && state.forecast.data ? 'dibuat ' + clock(state.forecast.data.generated_at) : '')),
+            forecastSection(type, station),
             recent.length ? h('h2', { class: 'section-title' }, 'Pembacaan terakhir') : null,
             recent.length ? h('div', { class: 'card' }, h('table', { class: 'table' },
                 h('thead', null, h('tr', null, h('th', null, 'Waktu'), h('th', { class: 'num' }, type.unit), h('th', { class: 'num' }, 'Status'))),
@@ -861,6 +962,130 @@
         const wrap = h('div', null, chart, tip);
         showTip(last);
         return wrap;
+    }
+
+    // ------------------------------------------------------------ prediksi stasiun
+
+    function forecastSection(type, station) {
+        const fc = state.forecast && state.forecast.key === type.code + ':' + station.code ? state.forecast : null;
+        if (!fc || (!fc.data && !fc.error)) return h('section', { class: 'card fc-card' }, h('p', { class: 'empty' }, 'Menghitung prediksi…'));
+        if (!fc.data) return h('section', { class: 'card fc-card' }, h('p', { class: 'empty' }, 'Prediksi belum dapat dimuat. Coba perbarui beberapa saat lagi.'));
+        const data = fc.data;
+        if (!data.points || !data.points.length) {
+            return h('section', { class: 'card fc-card' }, h('p', { class: 'empty' }, 'Belum ada data stasiun yang cukup untuk membuat prediksi.'));
+        }
+        const decimals = data.decimals ?? (DECIMALS[type.unit] ?? 1);
+        const level = data.summary.level || 'normal';
+        const first = data.summary.first || {};
+        const reach = ['warning', 'alert', 'watch'].filter((lv) => first[lv]).map((lv) =>
+            h('li', { class: 'lv lv-' + lv }, h('b', null, LEVEL_LABEL[lv]), ' mulai ± ' + clock(first[lv]) + ' (' + inHours(first[lv]) + ')'));
+        const peak = data.summary.peak;
+        const skill = data.skill;
+        const skillText = skill && (skill.mae_short !== null || skill.mae_long !== null)
+            ? 'Akurasi 7 hari: selisih rata-rata ' + [skill.mae_short !== null ? '±' + fmt(skill.mae_short, decimals) + ' ' + data.unit + ' (1–6 jam)' : null,
+                skill.mae_long !== null ? '±' + fmt(skill.mae_long, decimals) + ' ' + data.unit + ' (7–24 jam)' : null].filter(Boolean).join(', ')
+            : 'Akurasi dihitung otomatis setelah prediksi dibandingkan dengan data aktual.';
+        return h('section', { class: 'card fc-card lv lv-' + level },
+            h('div', { class: 'fc-head' },
+                h('div', null,
+                    h('span', { class: 'reading-label' }, 'Level tertinggi diprediksi'),
+                    h('p', { class: 'fc-peak' }, peak ? fmt(peak.v, decimals) : '—', h('small', null, data.unit + (peak ? ' · ' + clock(peak.t) : '')))),
+                chip(level)),
+            reach.length
+                ? h('ul', { class: 'fc-reach' }, reach)
+                : h('p', { class: 'fc-calm-text' }, 'Diprediksi tetap ' + LEVEL_LABEL[level] + ' selama 24 jam ke depan.'),
+            forecastChart(data, type, station, decimals),
+            h('div', { class: 'fc-legend' },
+                h('span', { class: 'fc-key fc-key-obs' }, 'Terukur'),
+                h('span', { class: 'fc-key fc-key-fc' }, 'Prediksi'),
+                h('span', { class: 'fc-key fc-key-band' }, 'Rentang 90%')),
+            h('ul', { class: 'fc-meta' },
+                h('li', null, h('b', null, 'Model: '), data.model.name),
+                h('li', null, h('b', null, 'Basis: '), data.model.basis + (data.model.history_days ? ' (' + fmt(data.model.history_days, 1) + ' hari riwayat)' : '')),
+                h('li', null, skillText),
+                (data.notes || []).map((note) => h('li', null, note))),
+            h('p', { class: 'fc-disclaimer' }, 'Prediksi adalah perkiraan, bukan peringatan resmi. Ikuti status terukur dan arahan petugas.'));
+    }
+
+    // Grafik: terukur 24 jam terakhir (garis penuh) + prediksi 24 jam (garis putus-putus dan rentang).
+    function forecastChart(data, type, station, decimals) {
+        const W = 340;
+        const H = 200;
+        const pad = { l: 38, r: 10, t: 12, b: 24 };
+        const obs = (data.observed || []).map((p) => ({ t: Date.parse(p.t), v: Number(p.v) })).filter((p) => !Number.isNaN(p.t));
+        const fc = data.points.map((p) => ({ t: Date.parse(p.t), v: Number(p.v), lo: Number(p.lo), hi: Number(p.hi), level: p.level, prob: p.prob }));
+        const all = obs.concat(fc);
+        const t0 = all[0].t;
+        const t1 = fc[fc.length - 1].t;
+        let min = Math.min(...obs.map((p) => p.v), ...fc.map((p) => p.lo));
+        let max = Math.max(...obs.map((p) => p.v), ...fc.map((p) => p.hi));
+        const span0 = Math.max(max - min, Math.abs(max) * 0.05, 0.1);
+        const th = station.thresholds || {};
+        const ths = ['watch', 'alert', 'warning'].filter((s) => th[s]).map((s) => ({ severity: s, value: th[s].value }))
+            .filter((item) => item.value <= max + span0 * 1.5);
+        ths.forEach((item) => { max = Math.max(max, item.value); min = Math.min(min, item.value); });
+        const margin = Math.max((max - min) * 0.08, 0.05);
+        min -= margin;
+        max += margin;
+        if (type.code !== 'tide' && min < 0) min = 0;
+        const x = (t) => pad.l + ((t - t0) / Math.max(1, t1 - t0)) * (W - pad.l - pad.r);
+        const y = (v) => pad.t + (1 - (v - min) / (max - min)) * (H - pad.t - pad.b);
+        const chart = svg('svg', { class: 'chart fc-chart', viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': 'Grafik prediksi ' + type.metric_label });
+        const axisDecimals = Math.max(0, Math.min(3, Math.ceil(-Math.log10((max - min) / 3))));
+        for (let i = 0; i <= 3; i += 1) {
+            const value = min + ((max - min) * i) / 3;
+            chart.appendChild(svg('line', { class: 'grid', x1: pad.l, x2: W - pad.r, y1: y(value), y2: y(value) }));
+            chart.appendChild(svg('text', { class: 'axis', x: pad.l - 6, y: y(value) + 3, 'text-anchor': 'end' }, fmt(value, axisDecimals)));
+        }
+        const step = 6 * 3600000;
+        for (let t = Math.ceil(t0 / step) * step; t <= t1; t += step) {
+            chart.appendChild(svg('text', { class: 'axis', x: x(t), y: H - 6, 'text-anchor': 'middle' }, new Date(t).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })));
+        }
+        ths.forEach((item) => chart.appendChild(svg('line', { class: 'th th-' + item.severity, x1: pad.l, x2: W - pad.r, y1: y(item.value), y2: y(item.value) })));
+        const band = fc.map((p, i) => (i ? 'L' : 'M') + x(p.t).toFixed(1) + ' ' + y(p.hi).toFixed(1)).join(' ')
+            + ' ' + fc.slice().reverse().map((p) => 'L' + x(p.t).toFixed(1) + ' ' + y(p.lo).toFixed(1)).join(' ') + ' Z';
+        chart.appendChild(svg('path', { class: 'fc-band', d: band }));
+        const now = Date.now();
+        if (now > t0 && now < t1) {
+            chart.appendChild(svg('line', { class: 'fc-now', x1: x(now), x2: x(now), y1: pad.t, y2: H - pad.b }));
+            chart.appendChild(svg('text', { class: 'axis fc-now-label', x: x(now) + 3, y: pad.t + 8 }, 'Sekarang'));
+        }
+        if (obs.length > 1) {
+            chart.appendChild(svg('path', { class: 'line', d: obs.map((p, i) => (i ? 'L' : 'M') + x(p.t).toFixed(1) + ' ' + y(p.v).toFixed(1)).join(' ') }));
+        }
+        const join = obs.length ? [obs[obs.length - 1]].concat(fc) : fc;
+        chart.appendChild(svg('path', { class: 'fc-line', d: join.map((p, i) => (i ? 'L' : 'M') + x(p.t).toFixed(1) + ' ' + y(p.v).toFixed(1)).join(' ') }));
+        const cursor = svg('line', { class: 'cursor', y1: pad.t, y2: H - pad.b, visibility: 'hidden' });
+        const dot = svg('circle', { class: 'dot', r: 4.5, visibility: 'hidden' });
+        chart.appendChild(cursor);
+        chart.appendChild(dot);
+        const tip = h('div', { class: 'chart-tip' });
+        const show = (p) => {
+            cursor.setAttribute('x1', x(p.t));
+            cursor.setAttribute('x2', x(p.t));
+            dot.setAttribute('cx', x(p.t));
+            dot.setAttribute('cy', y(p.v));
+            cursor.setAttribute('visibility', 'visible');
+            dot.setAttribute('visibility', 'visible');
+            const isFc = p.lo !== undefined;
+            tip.replaceChildren((isFc ? 'Prediksi ' : 'Terukur ') + clock(new Date(p.t).toISOString()) + ' · ',
+                h('b', null, fmt(p.v, decimals) + ' ' + data.unit),
+                isFc ? ' (' + fmt(p.lo, decimals) + '–' + fmt(p.hi, decimals) + ')' : '',
+                ' · ' + LEVEL_LABEL[levelOf(p.v, station.thresholds)],
+                isFc && p.prob !== undefined && p.prob !== null ? ' · peluang hujan ' + p.prob + '%' : '');
+        };
+        const onMove = (event) => {
+            const box = chart.getBoundingClientRect();
+            const t = t0 + ((((event.clientX - box.left) / box.width) * W - pad.l) / (W - pad.l - pad.r)) * (t1 - t0);
+            let best = all[0];
+            for (const p of all) if (Math.abs(p.t - t) < Math.abs(best.t - t)) best = p;
+            show(best);
+        };
+        chart.addEventListener('pointerdown', onMove);
+        chart.addEventListener('pointermove', onMove);
+        const peakIndex = fc.reduce((best, p, i) => (p.v > fc[best].v ? i : best), 0);
+        show(fc[peakIndex]);
+        return h('div', null, chart, tip);
     }
 
     // ------------------------------------------------------------ peringatan
@@ -1172,6 +1397,9 @@
             h('h2', { class: 'section-title' }, 'Akun'),
             h('a', { class: 'btn btn-ghost', href: state.catalog.links.security }, 'Keamanan akun & sesi perangkat'),
             h('a', { class: 'btn btn-ghost', href: state.catalog.links.web }, 'Buka versi web lengkap'),
+            state.updateReady
+                ? h('button', { class: 'btn', type: 'button', onclick: applyUpdate }, 'Perbarui ke versi terbaru')
+                : h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => load('check') }, 'Periksa pembaruan aplikasi'),
             h('button', { class: 'btn btn-danger', type: 'button', onclick: logout }, 'Keluar'),
             h('p', { class: 'legal-links' },
                 h('a', { href: state.catalog.links.privacy || '/?page=privacy&from=app' }, 'Kebijakan Privasi'), ' · ',
