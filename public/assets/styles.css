@@ -1803,3 +1803,6 @@ a.account-copy:hover strong { color: var(--teal-dark); }
     .lp-app-qr-wrap { flex-direction: column; text-align: center; }
     .lp-app .lp-actions .lp-btn { width: 100%; }
 }
+/* Kartu CTA setelah bagian unduh (gelap) perlu jarak atas sendiri. */
+.lp-app + .lp-cta-section { padding-top: 96px; }
+@media (max-width: 760px) { .lp-app + .lp-cta-section { padding-top: 64px; } }
