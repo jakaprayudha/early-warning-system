@@ -1,7 +1,8 @@
 <?php
 declare(strict_types=1);
 
-// Hitung ulang prediksi 24 jam semua stasiun EWS (app/forecast.php), simpan ke cache dan ews_forecasts.
+// Hitung ulang prediksi 24 jam semua stasiun EWS (app/forecast.php), simpan ke cache dan ews_forecasts,
+// lalu kirim peringatan dini dari prediksi (app/forecast_alerts.php: email, WhatsApp, push aplikasi).
 // Jalankan tiap jam lewat cron:  5 * * * * php /path/ke/aplikasi/bin/forecast-ews.php
 // Opsi: --type=tide|river|weather|tornado  hanya satu jenis EWS.
 
@@ -11,7 +12,7 @@ if (PHP_SAPI !== 'cli') {
 }
 
 $root = dirname(__DIR__);
-foreach (['bootstrap', 'auth', 'locations', 'sensors', 'thresholds', 'evaluator', 'email_alerts', 'weather', 'river', 'tide', 'tornado', 'ews_access', 'field_access', 'mobile', 'forecast'] as $file) {
+foreach (['bootstrap', 'auth', 'locations', 'sensors', 'thresholds', 'evaluator', 'email_alerts', 'weather', 'river', 'tide', 'tornado', 'ews_access', 'field_access', 'mobile', 'forecast', 'forecast_alerts'] as $file) {
     require_once $root . '/app/' . $file . '.php';
 }
 set_time_limit(600);
@@ -30,6 +31,7 @@ if ($admin === false) {
     exit(1);
 }
 
+$results = [];
 $summary = ['stations' => 0, 'errors' => [], 'levels' => [], 'at' => date(DATE_ATOM)];
 foreach (array_keys(forecast_meta()) as $type) {
     if ($only !== null && $type !== $only) {
@@ -38,6 +40,7 @@ foreach (array_keys(forecast_meta()) as $type) {
     foreach (ews_stations_for($admin, $type) as $station) {
         try {
             $result = forecast_get($type, $station, mobile_station_thresholds($type, $station), true);
+            $results[] = $result;
             $summary['stations']++;
             $level = $result['summary']['level'] ?? 'tanpa_data';
             $summary['levels'][$level] = ($summary['levels'][$level] ?? 0) + 1;
@@ -46,4 +49,6 @@ foreach (array_keys(forecast_meta()) as $type) {
         }
     }
 }
+// Satu jenis EWS saja (--type) tetap boleh memberi peringatan untuk jenis itu.
+$summary['forecast_alerts'] = forecast_alert_run_safely($results);
 echo json_encode($summary, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), PHP_EOL;

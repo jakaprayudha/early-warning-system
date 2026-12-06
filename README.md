@@ -144,7 +144,7 @@ Menu `?page=admin`: ringkasan akun, pencarian/filter (nama, email, peran, status
 - **Keamanan akun** (`?page=dashboard&section=security`, semua pengguna; tautan dari nama di sidebar): sesi aktif per perangkat, tombol **Keluarkan** / **Keluar dari semua perangkat lain**, dan riwayat login (berhasil/gagal) dengan perangkat & lokasi.
 - **Sesi & perangkat** (`?page=dashboard&section=sessions`, administrator sistem): semua sesi aktif dan percobaan login seluruh akun, filter akun/status/kata kunci, peringatan IP dengan ≥5 login gagal dalam 24 jam, dan keluarkan sesi satu akun sekaligus.
 - Sesi yang dikeluarkan langsung berakhir pada permintaan berikutnya perangkat itu. Login dari perangkat yang belum pernah dipakai akun memicu **email "Login dari perangkat baru"** ke pemilik akun (bila SMTP diatur; dikirim setelah respons, login tidak melambat). Detail perangkat/lokasi juga masuk ke Audit aktivitas.
-- Saat `bin/db-sync.php push`, tabel per server juga dilewati: `--skip=app_settings,email_alert_state,email_outbox,wa_outbox,login_sessions,ip_geo_cache`.
+- Saat `bin/db-sync.php push`, tabel per server juga dilewati: `--skip=app_settings,email_alert_state,email_outbox,wa_outbox,login_sessions,ip_geo_cache,push_subscriptions,forecast_alert_state`.
 
 ## Audit aktivitas
 
@@ -262,6 +262,20 @@ Halaman detail sensor (`?page=sensor-detail&code=`) menampilkan filter tanggal (
 - API mobile: `?page=mobile-api&action=forecast&type=…&code=…` (detail satu stasiun) dan `action=forecast-summary` (ringkasan semua stasiun yang boleh dilihat pengguna). Hak akses sama dengan monitoring.
 - Di web: menu **Pemantauan → Prediksi 24 jam** (`?page=dashboard&section=forecast`) berisi ringkasan semua stasiun (jumlah diprediksi Waspada/Siaga/Awas, puncak, jam mulai, model, akurasi) dengan filter per jenis EWS, dan detail per stasiun (`&type=…&code=…`) berisi grafik terukur + prediksi + rentang 90% + garis ambang, tabel per jam, serta model dan akurasinya. Akun titik EWS hanya melihat titiknya sendiri.
 - Di aplikasi mobile: bagian **Prediksi 24 jam** di detail stasiun (grafik terukur + prediksi + rentang, puncak, waktu mencapai level, model, dan akurasi) dan daftar stasiun yang diprediksi mencapai Waspada atau lebih di **Beranda**.
+
+### Peringatan dini dari prediksi
+- Menu **Administrasi → Notifikasi peringatan**, bagian **Peringatan dini dari prediksi**: aktifkan, pilih tingkat minimal (Waspada/Siaga/Awas) dan jangkauan jam (1–24, bawaan 12).
+- Setiap putaran cron `bin/forecast-ews.php` (tiap jam) memeriksa prediksi tiap stasiun (`app/forecast_alerts.php`). Pesan dikirim bila stasiun diprediksi mencapai tingkat itu dalam jangkauan jam, sementara nilai terukur saat ini masih di bawahnya. Isinya: perkiraan jam mulai, puncak dan rentang prediksi, nilai terkini, ambang, model, dan tautan ke halaman Prediksi.
+- Kanal dan penerima sama dengan notifikasi sensor: email/WA (kelompok penerima dan alamat tambahan per jenis EWS, mengikuti status notifikasi) dan push aplikasi.
+- Anti-spam: tiap kenaikan level prediksi per stasiun hanya dikirim sekali (tabel `forecast_alert_state`, misalnya Waspada lalu Siaga). Level yang sama baru dikirim lagi setelah prediksinya mereda minimal 6 jam.
+- Contoh pesan bisa dipratinjau atau dikirim dari bagian **Pratinjau & kirim contoh**, dengan jenis pesan "Peringatan dini (prediksi)".
+
+### Pemberitahuan push (walau aplikasi tertutup)
+- Di aplikasi: **Akun → Pemberitahuan peringatan** (aktifkan, izinkan notifikasi). Perangkat didaftarkan ke server (`push_subscriptions`). Ada tombol **Kirim pemberitahuan uji**. Saat keluar (logout), langganan perangkat itu dihapus.
+- Server mengirim push untuk **kenaikan tingkat terukur** (dari `bin/sync-ews.php`, mengikuti tingkat minimal per jenis EWS) dan **peringatan dini prediksi** ke setiap pengguna berlangganan yang boleh melihat stasiun itu (penugasan EWS/titik EWS). Klik notifikasi membuka detail stasiun di aplikasi.
+- Kanal **Push aplikasi mobile** di menu Notifikasi peringatan menyalakan atau mematikannya. Push tetap berjalan walau email/WA nonaktif, karena tiap pengguna mengaktifkannya sendiri di perangkatnya.
+- Implementasi `app/push.php` tanpa pustaka luar: VAPID (RFC 8292) dan enkripsi aes128gcm (RFC 8291, cocok dengan vektor uji RFC) memakai ekstensi openssl dan curl. Kunci VAPID dibuat otomatis sekali dan disimpan di `app_settings` (`push.vapid`). **Jangan disalin antar server**, karena langganan terikat ke kunci itu. Langganan kedaluwarsa (HTTP 404/410) atau yang gagal 5 kali berturut-turut dihapus otomatis.
+- Butuh HTTPS di prod dan migrasi `20261206_02_push_forecast_alerts.sql` (`php bin/migrate.php`). APK tidak perlu di-build ulang: di APK (TWA) notifikasi tampil lewat Chrome.
 
 ### Pembaruan aplikasi tanpa unduh ulang
 - Aplikasi mobile (PWA maupun APK) selalu memuat tampilan dari server. Katalog API mengirim `build` (`mobile_build_version()`, sidik berkas `mobile/`). Bila berbeda dengan build yang sedang terbuka, muncul bilah **"Versi baru tersedia → Perbarui"**. Tombolnya memperbarui service worker lalu memuat ulang aplikasi. Pengguna juga bisa mengetuk **Akun → Periksa pembaruan aplikasi**. Cukup deploy server; APK tidak perlu di-build ulang.

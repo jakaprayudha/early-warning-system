@@ -940,3 +940,4 @@ a.card:active, .btn:active, .segmented a:active, .segmented button:active { tran
 .fc-disclaimer { margin: 10px 0 0; font-size: 11px; color: var(--muted); font-style: italic; }
 .fc-row .station-meta { white-space: normal; }
 
+.setting .chev { font-size: 22px; line-height: 1; color: var(--muted); }

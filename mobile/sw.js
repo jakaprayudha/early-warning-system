@@ -60,6 +60,48 @@ self.addEventListener('fetch', (event) => {
     // Data (feed/API) tidak disimpan service worker: aplikasi menyimpan data terakhir sendiri.
 });
 
+// Push dari server (app/push.php): peringatan kenaikan level & peringatan dini prediksi, juga saat aplikasi tertutup.
+const ICON = '/?page=mobile-asset&f=icons/icon-192.png';
+self.addEventListener('push', (event) => {
+    let data = {};
+    try {
+        data = event.data ? event.data.json() : {};
+    } catch (error) {
+        data = { body: event.data ? event.data.text() : '' };
+    }
+    const level = data.level || 'normal';
+    event.waitUntil(self.registration.showNotification(data.title || 'EWS Monitor', {
+        body: data.body || '',
+        tag: data.tag || 'ews',
+        renotify: true,
+        icon: ICON,
+        badge: ICON,
+        timestamp: data.at ? data.at * 1000 : Date.now(),
+        requireInteraction: level === 'alert' || level === 'warning',
+        vibrate: level === 'warning' ? [300, 120, 300, 120, 300] : [200],
+        data: { url: data.url || SHELL },
+    }));
+});
+
+// Langganan diganti browser: daftarkan ulang ke server dengan kunci yang sama.
+self.addEventListener('pushsubscriptionchange', (event) => {
+    event.waitUntil(
+        fetch('/?page=mobile-api&action=push-key', { credentials: 'same-origin' })
+            .then((response) => response.json())
+            .then((info) => self.registration.pushManager.subscribe({
+                userVisibleOnly: true,
+                applicationServerKey: Uint8Array.from(atob(info.public_key.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((info.public_key.length + 3) % 4)), (c) => c.charCodeAt(0)),
+            }))
+            .then((subscription) => fetch('/?page=mobile-api&action=push-subscribe', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json', 'X-EWS-App': '1' },
+                body: JSON.stringify(subscription.toJSON()),
+            }))
+            .catch(() => {})
+    );
+});
+
 // Klik notifikasi peringatan: buka/fokuskan aplikasi pada stasiun terkait.
 self.addEventListener('notificationclick', (event) => {
     event.notification.close();

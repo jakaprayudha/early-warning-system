@@ -174,6 +174,50 @@ function mobile_catalog(array $user): array
     return $types;
 }
 
+function handle_mobile_push_api(array $user, string $action): never
+{
+    try {
+        if ($action === 'push-key') {
+            $endpoint = is_string($_GET['endpoint'] ?? null) ? $_GET['endpoint'] : '';
+            mobile_json(200, [
+                'public_key' => push_vapid()['public'],
+                'subscribed' => $endpoint !== '' && push_is_subscribed((int) $user['id'], $endpoint),
+                'enabled' => email_alert_config()['push_enabled'],
+            ]);
+        }
+        // Perubahan hanya lewat POST JSON dengan header khusus: formulir lintas situs tidak dapat mengirimnya
+        // (cookie sesi juga SameSite=Lax).
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST' || ($_SERVER['HTTP_X_EWS_APP'] ?? '') !== '1') {
+            mobile_json(405, ['error' => 'method_not_allowed']);
+        }
+        $data = json_decode((string) file_get_contents('php://input'), true);
+        $data = is_array($data) ? $data : [];
+        if ($action === 'push-subscribe') {
+            push_subscribe((int) $user['id'], $data, (string) ($_SERVER['HTTP_USER_AGENT'] ?? ''));
+            mobile_json(200, ['ok' => true]);
+        }
+        if ($action === 'push-unsubscribe') {
+            push_unsubscribe((int) $user['id'], (string) ($data['endpoint'] ?? ''));
+            mobile_json(200, ['ok' => true]);
+        }
+        if ($action === 'push-test') {
+            $result = push_send_to_user((int) $user['id'], push_message(
+                'Pemberitahuan EWS aktif',
+                'Peringatan kenaikan level dan prediksi akan masuk ke perangkat ini walau aplikasi tertutup.',
+                '/?page=mobile#/account',
+                'ews-test'
+            ));
+            mobile_json($result['sent'] > 0 ? 200 : 502, $result);
+        }
+    } catch (InvalidArgumentException $error) {
+        mobile_json(422, ['error' => $error->getMessage()]);
+    } catch (PDOException $error) {
+        error_log('[PUSH] ' . $error->getMessage());
+        mobile_json(503, ['error' => 'push_unavailable']);
+    }
+    mobile_json(404, ['error' => 'not_found']);
+}
+
 function handle_mobile_api(?array $user): never
 {
     if ($user === null) {
@@ -202,6 +246,10 @@ function handle_mobile_api(?array $user): never
     if ($action === 'forecast-summary') {
         set_time_limit(180);
         mobile_json(200, ['generated_at' => forecast_iso(time()), 'items' => forecast_summary_for($user)]);
+    }
+    // Web Push (app/push.php): kunci publik, status, berlangganan, berhenti, dan uji kirim ke perangkat sendiri.
+    if (str_starts_with($action, 'push-')) {
+        handle_mobile_push_api($user, $action);
     }
     if ($action !== 'catalog') {
         mobile_json(404, ['error' => 'not_found']);

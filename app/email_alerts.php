@@ -18,8 +18,12 @@ declare(strict_types=1);
 // Saat sensor pertama kali dipantau, tingkatnya dicatat tanpa mengirim email.
 // Kanal: email (SMTP, menu Integrasi email) dan/atau WhatsApp (Fonnte, menu Integrasi WhatsApp);
 // keduanya memakai keputusan yang sama, isi pesan WA berupa teks ringkas (whatsapp.php).
+// Push aplikasi mobile (push.php): kenaikan tingkat dikirim ke pengguna yang mengaktifkan pemberitahuan di
+// aplikasinya dan boleh melihat stasiun itu; berjalan juga saat email/WA nonaktif (pengguna memilih sendiri).
+// Peringatan dini dari prediksi memakai pengaturan forecast_* di sini (forecast_alerts.php).
 
 require_once __DIR__ . '/whatsapp.php';
+require_once __DIR__ . '/push.php';
 
 const EMAIL_ALERT_MAX_ATTEMPTS = 3;
 
@@ -93,6 +97,10 @@ function email_alert_default_config(): array
         'clear_delay_minutes' => 30,
         'digest_enabled' => false,
         'digest_time' => '07:00',
+        'push_enabled' => true,
+        'forecast_enabled' => false,
+        'forecast_min_level' => 'watch',
+        'forecast_lead_hours' => 12,
     ];
 }
 
@@ -109,6 +117,10 @@ function email_alert_config(): array
         }
         $config[$key] = is_bool($default) ? (bool) $stored[$key] : (is_int($default) ? (int) $stored[$key] : (string) $stored[$key]);
     }
+    if (!in_array($config['forecast_min_level'], ['watch', 'alert', 'warning'], true)) {
+        $config['forecast_min_level'] = 'watch';
+    }
+    $config['forecast_lead_hours'] = max(1, min(24, $config['forecast_lead_hours']));
     foreach ($config['hazards'] as $code => $default) {
         $h = $stored['hazards'][$code] ?? [];
         $config['hazards'][$code] = [
@@ -165,7 +177,7 @@ function email_alert_config_from_post(array $post): array
             'phones' => wa_parse_targets((string) ($h['phones'] ?? ''), $country),
         ];
     }
-    foreach (['notify_down', 'notify_normal', 'notify_offline', 'notify_online', 'digest_enabled'] as $flag) {
+    foreach (['notify_down', 'notify_normal', 'notify_offline', 'notify_online', 'digest_enabled', 'push_enabled', 'forecast_enabled'] as $flag) {
         $config[$flag] = ($post[$flag] ?? '') === '1';
     }
     $int = static function (string $key, int $min, int $max, string $label) use ($post): int {
@@ -179,6 +191,12 @@ function email_alert_config_from_post(array $post): array
     $config['offline_minutes'] = $int('offline_minutes', 10, 1440, 'Batas sensor tidak mengirim data (menit)');
     $config['confirm_readings'] = $int('confirm_readings', 1, 6, 'Jumlah pembacaan konfirmasi');
     $config['clear_delay_minutes'] = $int('clear_delay_minutes', 0, 1440, 'Tunda pemberitahuan turun/normal (menit)');
+    $config['forecast_lead_hours'] = $int('forecast_lead_hours', 1, 24, 'Jangkauan peringatan dini (jam)');
+    $forecastMin = (string) ($post['forecast_min_level'] ?? 'watch');
+    if (!in_array($forecastMin, ['watch', 'alert', 'warning'], true)) {
+        throw new InvalidArgumentException('Tingkat minimal peringatan dini tidak valid.');
+    }
+    $config['forecast_min_level'] = $forecastMin;
     $time = (string) ($post['digest_time'] ?? '');
     if (preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $time) !== 1) {
         throw new InvalidArgumentException('Jam ringkasan harian tidak valid (format JJ:MM).');
@@ -525,10 +543,12 @@ function email_alert_run(?int $now = null): array
     $now ??= time();
     $config = email_alert_config();
     $summary = ['enabled' => $config['enabled'], 'sensors' => 0, 'changes' => 0, 'queued' => 0, 'sent' => 0, 'failed' => 0,
-        'wa_queued' => 0, 'wa_sent' => 0, 'wa_failed' => 0];
-    if (!$config['enabled']) {
+        'wa_queued' => 0, 'wa_sent' => 0, 'wa_failed' => 0, 'push_sent' => 0, 'push_failed' => 0];
+    $usePush = $config['push_enabled'] && push_has_subscriptions();
+    if (!$config['enabled'] && !$usePush) {
         return $summary;
     }
+    $useMail = $config['enabled'] && $config['email_enabled'];
     $stateQuery = db()->prepare('SELECT * FROM email_alert_state WHERE sensor_id = ?');
     $save = db()->prepare(
         'INSERT INTO email_alert_state (sensor_id, level, level_since, notified_level, last_alert_level, last_alert_at, is_offline, latest_value, last_reading_at, updated_at)
@@ -538,7 +558,7 @@ function email_alert_run(?int $now = null): array
              latest_value = VALUES(latest_value), last_reading_at = VALUES(last_reading_at), updated_at = VALUES(updated_at)'
     );
     $since = $now - (int) $config['offline_minutes'] * 60;
-    $useWa = $config['wa_enabled'] && wa_configured();
+    $useWa = $config['enabled'] && $config['wa_enabled'] && wa_configured();
     foreach (email_alert_sensors() as $sensor) {
         $hazard = email_alert_hazard_of((string) $sensor['param_code']);
         $hazardConfig = $config['hazards'][$hazard] ?? null;
@@ -571,7 +591,12 @@ function email_alert_run(?int $now = null): array
                 'min_level' => $hazardConfig['min_level'], 'offline_minutes' => (int) $config['offline_minutes'],
             ]);
             $batch = $event['kind'] . ':' . $sensor['id'] . ':' . $now;
-            if ($config['email_enabled']) {
+            if ($usePush && $event['kind'] === 'up') {
+                $pushed = push_notify_station(email_alert_ews_type($hazard), (string) $sensor['location_code'], email_alert_push_message($sensor, $hazard, $event['level'], $s));
+                $summary['push_sent'] += $pushed['sent'];
+                $summary['push_failed'] += $pushed['failed'];
+            }
+            if ($useMail) {
                 $summary['queued'] += email_alert_queue($batch, $event['kind'], $hazard, (int) $sensor['id'], $event['level'], $recipients, $message, $now);
             }
             if ($useWa) {
@@ -579,10 +604,10 @@ function email_alert_run(?int $now = null): array
             }
         }
     }
-    [$digestMail, $digestWa] = email_alert_digest_if_due($config, $now, $useWa);
+    [$digestMail, $digestWa] = $config['enabled'] ? email_alert_digest_if_due($config, $now, $useWa) : [0, 0];
     $summary['queued'] += $digestMail;
     $summary['wa_queued'] += $digestWa;
-    if ($config['email_enabled']) {
+    if ($useMail) {
         $delivered = email_alert_deliver();
         $summary['sent'] = $delivered['sent'];
         $summary['failed'] = $delivered['failed'];
@@ -595,6 +620,29 @@ function email_alert_run(?int $now = null): array
     settings_put('notify.last_run', json_encode(['at' => $now] + $summary), null);
 
     return $summary;
+}
+
+// Kode jenis notifikasi → jenis EWS di aplikasi (weather|river|tide|tornado).
+function email_alert_ews_type(string $hazard): string
+{
+    return ['river_flood' => 'river', 'coastal_tide' => 'tide'][$hazard] ?? $hazard;
+}
+
+// Pesan push untuk kenaikan tingkat terukur.
+function email_alert_push_message(array $sensor, string $hazard, string $level, array $state): array
+{
+    $info = email_alert_hazards()[$hazard];
+    $label = email_alert_levels()[$level]['label'] ?? $level;
+    $type = email_alert_ews_type($hazard);
+    $at = $state['last_reading_at'] === null ? '' : ' (' . (new DateTimeImmutable('@' . (int) $state['last_reading_at']))->setTimezone(new DateTimeZone('Asia/Jakarta'))->format('H.i') . ')';
+
+    return push_message(
+        strtoupper($label) . ' — ' . $sensor['location_name'],
+        $info['what'] . ' ' . email_alert_number($state['latest_value'] === null ? null : (float) $state['latest_value']) . ' ' . $info['unit'] . $at . '. ' . $info['label'] . ' masuk tingkat ' . $label . '.',
+        '/?page=mobile#/s/' . rawurlencode($type) . '/' . rawurlencode((string) $sensor['location_code']),
+        'ews-' . $type . '-' . $sensor['location_code'],
+        $level
+    );
 }
 
 // Dipanggil dari cron: kegagalan notifikasi tidak boleh menggagalkan sinkronisasi data.

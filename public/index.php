@@ -51,6 +51,7 @@ require dirname(__DIR__) . '/app/legal.php';
 require dirname(__DIR__) . '/app/app_download.php';
 require dirname(__DIR__) . '/app/forecast.php';
 require dirname(__DIR__) . '/app/forecast_views.php';
+require dirname(__DIR__) . '/app/forecast_alerts.php';
 
 header('X-Content-Type-Options: nosniff');
 header('X-Frame-Options: DENY');
@@ -793,10 +794,10 @@ if ($page === 'dashboard'
         if ($action === 'test') {
             $kind = post_value('kind');
             $hazard = post_value('hazard');
-            if (!in_array($kind, ['up', 'down', 'normal', 'offline', 'online', 'digest'], true) || !isset(email_alert_hazards()[$hazard])) {
+            if (!in_array($kind, ['up', 'down', 'normal', 'offline', 'online', 'digest', 'forecast'], true) || !isset(email_alert_hazards()[$hazard])) {
                 throw new InvalidArgumentException('Pilihan contoh email tidak valid.');
             }
-            $sample = email_alert_sample($kind, $hazard, email_alert_config());
+            $sample = $kind === 'forecast' ? forecast_alert_sample($hazard, email_alert_config()) : email_alert_sample($kind, $hazard, email_alert_config());
             if (isset($_GET['preview'])) {
                 // Pratinjau di tab baru: email memakai gaya inline, jadi CSP halaman ini dilonggarkan untuk style saja.
                 header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
@@ -819,14 +820,14 @@ if ($page === 'dashboard'
         } elseif ($action === 'test_wa') {
             $kind = post_value('kind');
             $hazard = post_value('hazard');
-            if (!in_array($kind, ['up', 'down', 'normal', 'offline', 'online', 'digest'], true) || !isset(email_alert_hazards()[$hazard])) {
+            if (!in_array($kind, ['up', 'down', 'normal', 'offline', 'online', 'digest', 'forecast'], true) || !isset(email_alert_hazards()[$hazard])) {
                 throw new InvalidArgumentException('Pilihan contoh pesan tidak valid.');
             }
             $to = wa_normalize_target(post_value('wa_to'), wa_settings()['country_code']);
             if ($to === null) {
                 throw new InvalidArgumentException('Isi nomor WA tujuan yang valid, mis. 0812xxxxxxx.');
             }
-            $sample = email_alert_sample($kind, $hazard, email_alert_config());
+            $sample = $kind === 'forecast' ? forecast_alert_sample($hazard, email_alert_config()) : email_alert_sample($kind, $hazard, email_alert_config());
             $now = time();
             $batch = 'test:' . $now . ':' . bin2hex(random_bytes(4));
             wa_queue($batch, 'test', $kind === 'digest' ? null : $hazard, null, null, [$to => (string) $user['name']], "*[CONTOH]*\n" . $sample['wa'], $now, $actorId);

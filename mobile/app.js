@@ -63,6 +63,7 @@
         forecast: null,     // { key, data, at, error } prediksi 24 jam stasiun yang sedang dibuka
         forecastSummary: null, // { items, at } ringkasan prediksi semua stasiun (Beranda)
         updateReady: false, // versi kerangka aplikasi di server berbeda dari yang terpasang
+        push: { checked: false, enabled: false, subscribed: false, busy: false }, // Web Push (app/push.php)
         installPrompt: null,
         timer: null,
         animateNext: false, // paksa animasi masuk pada render berikutnya
@@ -325,6 +326,7 @@
             state.catalog = catalog;
             state.auth = 'ok';
             checkBuild(catalog.build, manual);
+            syncPush();
             const results = await Promise.allSettled(catalog.types.map((type) => getJSON(type.feed)));
             let failed = 0;
             catalog.types.forEach((type, index) => {
@@ -388,6 +390,84 @@
         window.location.reload();
     }
 
+    // ------------------------------------------------------------ push (pemberitahuan walau aplikasi tertutup)
+
+    const PUSH_SUPPORTED = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+    const PUSH_API = '/?page=mobile-api&action=';
+
+    function b64uBytes(text) {
+        const raw = atob(text.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((text.length + 3) % 4));
+        return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+    }
+    function sameKey(subscription, key) {
+        const current = subscription.options && subscription.options.applicationServerKey;
+        if (!current) return true;
+        const a = new Uint8Array(current);
+        const b = b64uBytes(key);
+        return a.length === b.length && a.every((value, index) => value === b[index]);
+    }
+    async function postJSON(action, data) {
+        const response = await fetch(PUSH_API + action, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-EWS-App': '1' },
+            body: JSON.stringify(data || {}),
+        });
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok) throw Object.assign(new Error(body.error || 'HTTP ' + response.status), { status: response.status, body });
+        return body;
+    }
+    // Pastikan langganan perangkat ini terdaftar untuk akun yang sedang masuk (sekali per sesi aplikasi).
+    async function syncPush(force) {
+        if (!PUSH_SUPPORTED || (state.push.checked && !force)) return;
+        state.push.checked = true;
+        try {
+            const registration = await navigator.serviceWorker.ready;
+            let subscription = await registration.pushManager.getSubscription();
+            const info = await getJSON(PUSH_API + 'push-key' + (subscription ? '&endpoint=' + encodeURIComponent(subscription.endpoint) : ''));
+            state.push.enabled = Boolean(info.enabled);
+            if (prefs.notify && Notification.permission === 'granted' && info.enabled) {
+                if (subscription && !sameKey(subscription, info.public_key)) {
+                    await subscription.unsubscribe();
+                    subscription = null;
+                }
+                const fresh = !subscription;
+                if (fresh) subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uBytes(info.public_key) });
+                if (fresh || !info.subscribed) await postJSON('push-subscribe', subscription.toJSON());
+                state.push.subscribed = true;
+            } else {
+                state.push.subscribed = Boolean(subscription && info.subscribed);
+            }
+        } catch (error) {
+            state.push.subscribed = false;
+        }
+        if (route().name === 'account') render();
+    }
+    async function disablePush() {
+        if (!PUSH_SUPPORTED) return;
+        try {
+            const registration = await navigator.serviceWorker.ready;
+            const subscription = await registration.pushManager.getSubscription();
+            if (subscription) {
+                await postJSON('push-unsubscribe', { endpoint: subscription.endpoint }).catch(() => {});
+                await subscription.unsubscribe();
+            }
+        } catch (error) { /* abaikan */ }
+        state.push.subscribed = false;
+    }
+    async function testPush() {
+        state.push.busy = true;
+        render();
+        try {
+            await postJSON('push-test');
+            toast('Pemberitahuan uji dikirim. Periksa panel notifikasi perangkat.');
+        } catch (error) {
+            toast('Pemberitahuan uji gagal dikirim. Coba nonaktifkan lalu aktifkan lagi.', 'warning');
+        }
+        state.push.busy = false;
+        render();
+    }
+
     async function loadForecastSummary(force) {
         const fresh = state.forecastSummary && Date.now() - state.forecastSummary.at < 10 * 60000;
         if (fresh && !force) return;
@@ -434,7 +514,8 @@
             + (raised.length > 1 ? ' dan ' + (raised.length - 1) + ' stasiun lain' : '');
         toast(text, top.status.level);
         if (navigator.vibrate) navigator.vibrate(top.status.level === 'warning' ? [300, 120, 300, 120, 300] : [200]);
-        if (prefs.notify && 'Notification' in window && Notification.permission === 'granted' && navigator.serviceWorker) {
+        // Bila push server aktif, pemberitahuan sistem datang dari server (juga saat aplikasi tertutup).
+        if (prefs.notify && !state.push.subscribed && 'Notification' in window && Notification.permission === 'granted' && navigator.serviceWorker) {
             navigator.serviceWorker.ready.then((registration) => {
                 raised.slice(0, 3).forEach((item) => registration.showNotification(
                     LEVEL_LABEL[item.status.level] + ' — ' + item.type.label,
@@ -1386,9 +1467,18 @@
                     class: 'setting',
                     disabled: !notifySupported,
                     onclick: toggleNotify,
-                }, h('span', null, 'Pemberitahuan kenaikan level', h('small', null, notifySupported
-                    ? (Notification.permission === 'denied' ? 'Diblokir di pengaturan browser' : 'Muncul saat aplikasi aktif / di latar belakang')
-                    : 'Tidak didukung perangkat ini')), h('span', { class: 'switch' + (notifyOn ? ' on' : '') })),
+                }, h('span', null, 'Pemberitahuan peringatan', h('small', null, !notifySupported
+                    ? 'Tidak didukung perangkat ini'
+                    : Notification.permission === 'denied' ? 'Diblokir di pengaturan browser'
+                        : notifyOn && state.push.subscribed ? 'Aktif · kenaikan level & prediksi masuk walau aplikasi tertutup'
+                            : PUSH_SUPPORTED ? 'Kenaikan level & prediksi bahaya, walau aplikasi tertutup'
+                                : 'Muncul saat aplikasi aktif / di latar belakang')), h('span', { class: 'switch' + (notifyOn ? ' on' : '') })),
+                notifyOn && state.push.subscribed ? h('button', {
+                    type: 'button',
+                    class: 'setting',
+                    disabled: state.push.busy,
+                    onclick: testPush,
+                }, h('span', null, 'Kirim pemberitahuan uji', h('small', null, state.push.busy ? 'Mengirim…' : 'Pastikan notifikasi muncul di perangkat ini')), h('span', { class: 'chev', 'aria-hidden': 'true' }, '›')) : null,
                 standalone ? h('div', { class: 'setting' }, h('span', null, 'Aplikasi terpasang', h('small', null, 'Berjalan sebagai aplikasi di perangkat ini'))) : null),
             !standalone && state.installPrompt ? h('button', { class: 'btn', type: 'button', onclick: install, 'data-gap': '' }, 'Pasang aplikasi di layar utama') : null,
             !standalone && !state.installPrompt ? h('p', { class: 'install-hint' }, isIos
@@ -1412,13 +1502,22 @@
         if (!('Notification' in window)) return;
         if (prefs.notify && Notification.permission === 'granted') {
             prefs.notify = false;
+            writeJSON(PREF_KEY, prefs);
+            await disablePush();
+            toast('Pemberitahuan dimatikan.');
         } else {
             const permission = Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission;
             prefs.notify = permission === 'granted';
-            if (!prefs.notify) toast('Izin pemberitahuan ditolak. Aktifkan di pengaturan browser.');
-            else toast('Pemberitahuan aktif saat level stasiun naik.');
+            writeJSON(PREF_KEY, prefs);
+            if (!prefs.notify) {
+                toast('Izin pemberitahuan ditolak. Aktifkan di pengaturan browser.');
+            } else {
+                await syncPush(true);
+                toast(state.push.subscribed
+                    ? 'Pemberitahuan aktif, juga saat aplikasi tertutup.'
+                    : 'Pemberitahuan aktif saat aplikasi terbuka.');
+            }
         }
-        writeJSON(PREF_KEY, prefs);
         render();
     }
 
@@ -1431,6 +1530,9 @@
     }
 
     async function logout() {
+        // Perangkat ini berhenti menerima push untuk akun yang keluar.
+        await disablePush();
+        state.push.checked = false;
         try {
             await fetch('/?page=logout', { method: 'POST', credentials: 'same-origin', redirect: 'manual' });
         } catch (error) {

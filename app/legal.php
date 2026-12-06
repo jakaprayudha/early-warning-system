@@ -157,6 +157,7 @@ function render_legal_page(string $page, ?array $user, ?string $message = null, 
             <li><strong>Data keamanan login</strong>: alamat IP, jenis browser dan sistem operasi, model perangkat, perkiraan lokasi dari alamat IP (kota/wilayah/negara dan penyedia internet), serta waktu login dan aktivitas terakhir.</li>
             <li><strong>Lokasi GPS</strong>: <em>hanya jika Anda mencentang</em> "Sertakan lokasi GPS perangkat" saat login. Lokasi diambil sekali saat login untuk catatan keamanan, tidak dilacak terus-menerus.</li>
             <li><strong>Catatan aktivitas</strong>: login, logout, login gagal, serta perubahan data yang Anda lakukan di sistem (log audit).</li>
+            <li><strong>Langganan pemberitahuan push</strong>: <em>hanya jika Anda mengaktifkan</em> "Pemberitahuan peringatan" di aplikasi. Kami menyimpan alamat langganan push dari browser beserta kunci enkripsinya dan jenis browser, untuk mengirim peringatan ke perangkat itu. Isi pemberitahuan dienkripsi sehingga tidak dapat dibaca penyedia layanan push.</li>
             <li><strong>Kamera</strong>: dipakai hanya saat Anda membuka fitur <em>Scan QR alat</em>. Gambar kamera diproses langsung di perangkat untuk membaca kode QR dan tidak dikirim atau disimpan di server.</li>
         </ul>
         <p>Data sensor EWS (curah hujan, tinggi muka air, pasang surut, kecepatan angin) bukan data pribadi.</p>
@@ -164,7 +165,7 @@ function render_legal_page(string $page, ?array $user, ?string $message = null, 
         <h2>3. Penggunaan data</h2>
         <ul>
             <li>Membuat dan mengelola akun, serta memberi akses sesuai peran, wilayah, dan titik EWS yang disetujui administrator.</li>
-            <li>Menampilkan data pemantauan dan mengirim peringatan atau pemberitahuan melalui email dan WhatsApp.</li>
+            <li>Menampilkan data pemantauan dan prediksi, serta mengirim peringatan atau pemberitahuan melalui email, WhatsApp, dan pemberitahuan push aplikasi.</li>
             <li>Menjaga keamanan akun: menampilkan daftar sesi perangkat, memberi tahu login dari perangkat baru, dan mendeteksi penyalahgunaan.</li>
             <li>Memberi tahu administrator saat ada pendaftar baru yang perlu ditinjau.</li>
         </ul>
@@ -174,6 +175,8 @@ function render_legal_page(string $page, ?array $user, ?string $message = null, 
         <ul>
             <li><strong>Penyedia email (SMTP)</strong> untuk mengirim email reset password, pemberitahuan, dan peringatan.</li>
             <li><strong>Fonnte</strong> (penyedia gateway WhatsApp) untuk mengirim pesan peringatan atau pemberitahuan ke nomor yang terdaftar.</li>
+            <li><strong>Layanan push browser</strong> (mis. Google Firebase Cloud Messaging untuk Chrome/Android) untuk menyampaikan pemberitahuan terenkripsi ke perangkat Anda.</li>
+            <li><strong>Open-Meteo / Google Weather</strong> untuk data prakiraan cuaca dan laut di lokasi stasiun EWS (hanya koordinat stasiun yang dikirim, tanpa data pribadi).</li>
             <li><strong>ipwho.is / ip-api.com</strong> untuk memperkirakan lokasi dari alamat IP saat login (hanya alamat IP yang dikirim).</li>
             <li><strong>OpenStreetMap</strong>: peta di aplikasi memuat gambar peta dari server OpenStreetMap, sehingga alamat IP Anda terlihat oleh server tersebut.</li>
             <li><strong>Google Maps</strong>: hanya terbuka jika Anda menekan tombol <em>Petunjuk arah</em> atau <em>Google Maps</em>, dan tunduk pada kebijakan privasi Google.</li>
@@ -212,6 +215,7 @@ function render_legal_page(string $page, ?array $user, ?string $message = null, 
             <li>Akun (nama, email, password) dan profil pendaftaran (nomor HP, desa/instansi, jabatan).</li>
             <li>Hak akses: peran, cakupan wilayah, jenis EWS, dan titik EWS.</li>
             <li>Seluruh sesi login, riwayat perangkat, dan catatan login (IP, perangkat, lokasi login).</li>
+            <li>Langganan pemberitahuan push di semua perangkat Anda.</li>
             <li>Data pemantauan yang tersimpan di aplikasi pada perangkat ini dihapus saat Anda keluar atau menghapus aplikasi.</li>
         </ul>
         <h2>Yang tetap disimpan</h2>

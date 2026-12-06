@@ -40,11 +40,14 @@ function render_email_alerts_page(array $user, ?string $message, ?string $error)
     $kinds = [
         'up' => 'Naik tingkat', 'down' => 'Turun tingkat', 'normal' => 'Kembali normal',
         'offline' => 'Sensor tidak mengirim', 'online' => 'Sensor kembali', 'digest' => 'Ringkasan harian',
+        'forecast' => 'Peringatan dini (prediksi)',
     ];
+    $pushDevices = push_subscription_count();
+    $forecastRun = json_decode((string) settings_value('notify.forecast_last_run'), true);
     $statusLabels = ['sent' => ['Terkirim', 'approval-approved'], 'pending' => ['Antre', 'approval-pending'], 'failed' => ['Gagal', 'approval-rejected'], 'skipped' => ['Tanpa penerima', 'approval-draft']];
     ?>
     <div class="hazard-admin notify-settings">
-        <p class="dashboard-message">Email dan/atau WhatsApp otomatis ketika nilai sensor EWS melewati ambang (Waspada, Siaga, Awas), turun kembali, atau sensor berhenti mengirim data. Tingkat dihitung dari ambang yang disetujui di menu Ambang &amp; persetujuan — sama dengan warna di halaman monitoring — dan diperiksa setiap kali data tersinkron (tiap menit).</p>
+        <p class="dashboard-message">Email, WhatsApp, dan/atau push aplikasi mobile otomatis ketika nilai sensor EWS melewati ambang (Waspada, Siaga, Awas), turun kembali, atau sensor berhenti mengirim data. Tingkat dihitung dari ambang yang disetujui di menu Ambang &amp; persetujuan — sama dengan warna di halaman monitoring — dan diperiksa setiap kali data tersinkron (tiap menit).</p>
         <?php render_notices($message, $error); ?>
 
         <section class="panel notify-status">
@@ -53,7 +56,8 @@ function render_email_alerts_page(array $user, ?string $message, ?string $error)
                 <span class="status-pill <?= $config['enabled'] ? 'approval-approved' : 'approval-draft' ?>"><?= $config['enabled'] ? 'Aktif' : 'Nonaktif' ?></span>
             </div>
             <dl>
-                <div><dt>Kanal</dt><dd><?= e(implode(' + ', array_filter([$config['email_enabled'] ? 'Email' : null, $config['wa_enabled'] ? 'WhatsApp' : null])) ?: 'Tidak ada') ?></dd></div>
+                <div><dt>Kanal</dt><dd><?= e(implode(' + ', array_filter([$config['email_enabled'] ? 'Email' : null, $config['wa_enabled'] ? 'WhatsApp' : null, $config['push_enabled'] ? 'Push' : null])) ?: 'Tidak ada') ?></dd></div>
+                <div><dt>Perangkat push</dt><dd><?= $pushDevices ?> perangkat</dd></div>
                 <div><dt>Terkirim 24 jam</dt><dd><?= (int) $stats['sent'] ?> email · <?= (int) $waStats['sent'] ?> WA</dd></div>
                 <div><dt>Antre / gagal</dt><dd><?= (int) $stats['pending'] ?> / <?= (int) $stats['failed'] ?></dd></div>
                 <div><dt>Pemeriksaan terakhir</dt><dd><?= is_array($lastRun) && isset($lastRun['at']) ? e(email_alert_time((int) $lastRun['at'])) : 'Belum pernah' ?></dd></div>
@@ -77,6 +81,8 @@ function render_email_alerts_page(array $user, ?string $message, ?string $error)
                         <span><strong>✉ Email</strong><small><?= $smtp['source'] === 'none' ? 'Server email belum diatur' : e($smtp['host']) ?></small></span></label>
                     <label><input type="checkbox" name="wa_enabled" value="1" <?= $config['wa_enabled'] ? 'checked' : '' ?>>
                         <span><strong>💬 WhatsApp</strong><small><?= $waReady ? 'Fonnte terhubung · nomor dari anggota kelompok + nomor tambahan' : 'Token Fonnte belum diatur' ?></small></span></label>
+                    <label><input type="checkbox" name="push_enabled" value="1" <?= $config['push_enabled'] ? 'checked' : '' ?>>
+                        <span><strong>📱 Push aplikasi mobile</strong><small><?= $pushDevices ?> perangkat berlangganan · ke pengguna yang mengaktifkan pemberitahuan di aplikasi dan boleh melihat stasiunnya. Tetap berjalan walau email/WA nonaktif.</small></span></label>
                 </div>
             </section>
 
@@ -151,6 +157,21 @@ function render_email_alerts_page(array $user, ?string $message, ?string $error)
                     <label>Tunda kabar turun/normal (menit setelah peringatan)<input type="number" name="clear_delay_minutes" min="0" max="1440" value="<?= (int) $config['clear_delay_minutes'] ?>" required></label>
                 </div>
                 <p class="scope-hint">Konfirmasi 2 pembacaan (±10 menit) mencegah pesan karena lonjakan sesaat. Penundaan kabar turun mencegah email bolak-balik saat nilai naik-turun di sekitar ambang; penurunan juga memakai batas reset ambang (histeresis) bila diatur.</p>
+            </section>
+
+            <section class="panel hazard-create-panel">
+                <div class="panel-heading"><h2>🔮 Peringatan dini dari prediksi</h2><p>Pesan dikirim <strong>sebelum</strong> kejadian, berdasarkan prediksi 24 jam.</p></div>
+                <div class="hazard-form notify-numbers">
+                    <label class="notify-inline"><input type="checkbox" name="forecast_enabled" value="1" <?= $config['forecast_enabled'] ? 'checked' : '' ?>> Aktifkan peringatan dini dari prediksi</label>
+                    <label>Kirim bila diprediksi mencapai<select name="forecast_min_level">
+                        <?php foreach (['watch', 'alert', 'warning'] as $lv): ?>
+                            <option value="<?= $lv ?>" <?= $config['forecast_min_level'] === $lv ? 'selected' : '' ?>><?= e($levels[$lv]['label']) ?><?= $lv === 'warning' ? '' : ' ke atas' ?></option>
+                        <?php endforeach; ?>
+                    </select></label>
+                    <label>Dalam berapa jam ke depan<input type="number" name="forecast_lead_hours" min="1" max="24" value="<?= (int) $config['forecast_lead_hours'] ?>" required></label>
+                </div>
+                <p class="scope-hint">Dikirim bila prediksi menunjukkan sebuah stasiun akan mencapai tingkat terpilih dalam jangka waktu itu, sementara kondisi terukur saat ini masih di bawahnya. Diperiksa tiap jam oleh cron <code>bin/forecast-ews.php</code>. Penerima dan jenis EWS yang aktif sama dengan di atas; email/WA mengikuti status notifikasi, push mengikuti kanal push.
+                    Satu kenaikan level prediksi hanya diberitahukan sekali per stasiun (mis. prediksi Waspada, lalu bila naik menjadi prediksi Siaga). Level yang sama baru dikirim lagi setelah prediksinya mereda minimal <?= FORECAST_ALERT_RESET_HOURS ?> jam. Pemeriksaan terakhir: <?= is_array($forecastRun) && isset($forecastRun['at']) ? e(email_alert_time((int) $forecastRun['at'])) . ' · ' . (int) ($forecastRun['events'] ?? 0) . ' peringatan' : 'belum pernah' ?>.</p>
             </section>
 
             <section class="panel hazard-create-panel">
