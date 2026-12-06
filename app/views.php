@@ -261,6 +261,12 @@ function dashboard_sections(array $user): array
             'icon' => '◎',
             'permission' => 'dashboard',
         ],
+        'forecast' => [
+            'label' => 'Prediksi 24 jam',
+            'group' => 'Pemantauan',
+            'icon' => '◔',
+            'permission' => 'dashboard',
+        ],
         'hazards' => [
             'label' => 'Jenis bahaya',
             'group' => 'Master data',
@@ -370,8 +376,9 @@ function dashboard_sections(array $user): array
         $sections,
         static fn (string $key): bool => ($admin || user_has_permission($user, $sections[$key]['permission']))
             && (!isset(ews_types()[$key]) || user_can_view_ews($user, $key))
-            // Akun titik EWS hanya melihat halaman EWS-nya dan Keamanan akun.
-            && (!user_is_point_restricted($user) || isset(ews_types()[$key]) || $key === 'security'),
+            && ($key !== 'forecast' || array_filter(array_keys(ews_types()), static fn(string $t): bool => user_can_view_ews($user, $t)) !== [])
+            // Akun titik EWS hanya melihat halaman EWS-nya, Prediksi (titiknya sendiri), dan Keamanan akun.
+            && (!user_is_point_restricted($user) || isset(ews_types()[$key]) || in_array($key, ['security', 'forecast'], true)),
         ARRAY_FILTER_USE_KEY
     );
 }
@@ -516,6 +523,7 @@ function render_dashboard(array $user, string $section = 'overview'): void
         'river' => ['Monitoring sungai', 'MONITORING & PERINGATAN'],
         'tide' => ['Monitoring pasang surut', 'MONITORING & PERINGATAN'],
         'tornado' => ['Monitoring tornado', 'MONITORING & PERINGATAN'],
+        'forecast' => ['Prediksi 24 jam', 'MONITORING & PERINGATAN'],
         'hazards' => ['Jenis bahaya', 'KONFIGURASI MASTER DATA'],
         'locations' => ['Wilayah & lokasi', 'KONFIGURASI MASTER DATA'],
         'sensors' => ['Sensor & sumber data', 'KONFIGURASI MASTER DATA'],
@@ -546,6 +554,8 @@ function render_dashboard(array $user, string $section = 'overview'): void
         render_tide_page($user);
     } elseif ($section === 'tornado') {
         render_tornado_page($user);
+    } elseif ($section === 'forecast') {
+        render_forecast_page($user);
     } elseif ($section === 'hazards') {
         render_hazard_types_page(
             list_hazard_types(),

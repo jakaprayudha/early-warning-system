@@ -260,6 +260,7 @@ Halaman detail sensor (`?page=sensor-detail&code=`) menampilkan filter tanggal (
 - Setiap prediksi disimpan ke tabel **`ews_forecasts`** (migrasi `database/migrations/20261206_01_ews_forecasts.sql`, jalankan `php bin/migrate.php`). Setelah waktunya lewat, prediksi dibandingkan dengan data aktual untuk menampilkan akurasi (MAE 1–6 jam dan 7–24 jam). Data lebih dari 45 hari dibersihkan otomatis.
 - Cron tiap jam untuk memperbarui semua stasiun: `5 * * * * php /path/bin/forecast-ews.php` (opsi `--type=weather|river|tide|tornado`). Agar model langsung akurat di server baru, isi riwayat dulu dengan `php bin/sync-ews.php --days=31`.
 - API mobile: `?page=mobile-api&action=forecast&type=…&code=…` (detail satu stasiun) dan `action=forecast-summary` (ringkasan semua stasiun yang boleh dilihat pengguna). Hak akses sama dengan monitoring.
+- Di web: menu **Pemantauan → Prediksi 24 jam** (`?page=dashboard&section=forecast`) berisi ringkasan semua stasiun (jumlah diprediksi Waspada/Siaga/Awas, puncak, jam mulai, model, akurasi) dengan filter per jenis EWS, dan detail per stasiun (`&type=…&code=…`) berisi grafik terukur + prediksi + rentang 90% + garis ambang, tabel per jam, serta model dan akurasinya. Akun titik EWS hanya melihat titiknya sendiri.
 - Di aplikasi mobile: bagian **Prediksi 24 jam** di detail stasiun (grafik terukur + prediksi + rentang, puncak, waktu mencapai level, model, dan akurasi) dan daftar stasiun yang diprediksi mencapai Waspada atau lebih di **Beranda**.
 
 ### Pembaruan aplikasi tanpa unduh ulang

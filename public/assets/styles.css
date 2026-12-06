@@ -1806,3 +1806,70 @@ a.account-copy:hover strong { color: var(--teal-dark); }
 /* Kartu CTA setelah bagian unduh (gelap) perlu jarak atas sendiri. */
 .lp-app + .lp-cta-section { padding-top: 96px; }
 @media (max-width: 760px) { .lp-app + .lp-cta-section { padding-top: 64px; } }
+
+/* ---- Prediksi 24 jam (app/forecast_views.php) ---- */
+.forecast-page .weather-summary article > small { display: block; margin-top: 4px; color: #8a999d; font-size: 11px; font-weight: 500; }
+.forecast-page .weather-summary .weather-level { font-size: 12px; padding: 5px 11px; }
+.fc-kpi-warning > strong { color: #b53a31 !important; }
+.fc-kpi-alert > strong { color: #b4541a !important; }
+.fc-kpi-watch > strong { color: #a8680f !important; }
+.fc-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; }
+.fc-tabs a { padding: 7px 14px; border: 1px solid var(--line); border-radius: 99px; background: #fff; color: #536671; font-size: 12px; font-weight: 700; }
+.fc-tabs a:hover { border-color: #b9d8cf; color: var(--teal-dark); }
+.fc-tabs a.is-active { border-color: var(--teal); background: #e3f6f1; color: var(--teal-dark); }
+.fc-callout { display: grid; gap: 2px; margin: 0 0 14px; padding: 12px 16px; border-radius: 10px; font-size: 13px; }
+.fc-callout span { color: inherit; opacity: .8; font-size: 12px; }
+.fc-callout-risk { background: #fdf3e0; border: 1px solid #f2d39b; color: #7a4b0a; }
+.fc-callout-calm { background: #e9f6f1; border: 1px solid #bfe3d6; color: #17604f; }
+.fc-table td { vertical-align: middle; }
+.fc-table td > a strong { color: #1c3039; }
+.fc-table td > a:hover strong { color: var(--teal-dark); }
+.fc-table tr.fc-row-watch td:first-child { box-shadow: inset 3px 0 #e0a13a; }
+.fc-table tr.fc-row-alert td:first-child { box-shadow: inset 3px 0 #e07a3a; }
+.fc-table tr.fc-row-warning td:first-child { box-shadow: inset 3px 0 #d1493f; }
+.fc-open { font-weight: 700; white-space: nowrap; }
+.fc-back { display: inline-block; margin-bottom: 10px; font-size: 12px; font-weight: 700; }
+.fc-reach { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 0 0 14px; padding: 0; }
+.fc-reach li { padding: 8px 12px; border-radius: 8px; font-size: 12px; }
+.fc-reach b { margin-right: 4px; }
+.fc-reach-watch { background: #fdf0d8; color: #7a4b0a; }
+.fc-reach-alert { background: #fde4d0; color: #8a3c0f; }
+.fc-reach-warning { background: #fbe3e0; color: #8f2a23; }
+.fc-chart-card { margin-bottom: 14px; border: 1px solid #e5ebe8; }
+.fc-svg { display: block; width: 100%; height: auto; margin-top: 8px; font-family: inherit; }
+.fc-grid { stroke: #edf1ef; stroke-width: 1; }
+.fc-axis { fill: #8a999d; font-size: 11px; }
+.fc-th { stroke-width: 1.4; stroke-dasharray: 6 5; }
+.fc-th-watch { stroke: #e0a13a; }
+.fc-th-alert { stroke: #e07a3a; }
+.fc-th-warning { stroke: #d1493f; }
+.fc-band { fill: rgba(32, 184, 154, .16); stroke: none; }
+.fc-now { stroke: #8a999d; stroke-width: 1; stroke-dasharray: 3 4; }
+.fc-now-label { fill: #75858a; font-size: 10px; }
+.fc-obs { fill: none; stroke: #138a76; stroke-width: 2.4; stroke-linejoin: round; }
+.fc-pred { fill: none; stroke: #20b89a; stroke-width: 2.4; stroke-dasharray: 7 5; stroke-linejoin: round; }
+.fc-dot { fill: #fff; stroke: #20b89a; stroke-width: 1.6; cursor: default; }
+.fc-dot:hover { r: 6; }
+.fc-dot-watch { stroke: #e0a13a; fill: #fdf0d8; }
+.fc-dot-alert { stroke: #e07a3a; fill: #fde4d0; }
+.fc-dot-warning { stroke: #d1493f; fill: #fbe3e0; }
+.fc-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; list-style: none; margin: 8px 0 0; padding: 0; color: #536671; font-size: 11px; }
+.fc-legend li { display: flex; align-items: center; gap: 6px; }
+.fc-legend li::before { content: ""; display: inline-block; width: 20px; height: 0; border-top: 2.4px solid #138a76; }
+.fc-lg-pred::before { border-top-style: dashed !important; border-top-color: #20b89a !important; }
+.fc-lg-band::before { height: 10px !important; border: 0 !important; border-radius: 3px; background: rgba(32, 184, 154, .22); }
+.fc-lg-th::before { border-top-width: 2px !important; border-top-style: dashed !important; }
+.fc-lg-watch::before { border-top-color: #e0a13a !important; }
+.fc-lg-alert::before { border-top-color: #e07a3a !important; }
+.fc-lg-warning::before { border-top-color: #d1493f !important; }
+.fc-detail-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(260px, 1fr); gap: 14px; align-items: start; }
+.fc-hours td { vertical-align: middle; }
+.fc-hours tr.fc-row-watch td, .fc-hours tr.fc-row-alert td, .fc-hours tr.fc-row-warning td { background: #fffaf0; }
+.fc-model { padding: 16px; }
+.fc-model h3 { margin: 0 0 10px; font-size: 14px; }
+.fc-model dl { display: grid; gap: 4px; margin: 0; font-size: 12px; }
+.fc-model dt { margin-top: 6px; color: #75858a; font-size: 11px; font-weight: 700; }
+.fc-model dd { margin: 0; color: #1c3039; line-height: 1.5; }
+.fc-note { margin: 12px 0 0; padding-top: 10px; border-top: 1px solid #edf1ef; color: #536671; font-size: 12px; line-height: 1.5; }
+.fc-disclaimer { margin: 12px 0 0; color: #8a999d; font-size: 11px; font-style: italic; line-height: 1.5; }
+@media (max-width: 1000px) { .fc-detail-grid { grid-template-columns: 1fr; } }
