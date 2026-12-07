@@ -55,6 +55,7 @@ require dirname(__DIR__) . '/app/forecast_alerts.php';
 require dirname(__DIR__) . '/app/field_reports.php';
 require dirname(__DIR__) . '/app/sop.php';
 require dirname(__DIR__) . '/app/field_ops_views.php';
+require dirname(__DIR__) . '/app/public_status.php';
 
 header('X-Content-Type-Options: nosniff');
 header('X-Frame-Options: DENY');
@@ -100,6 +101,7 @@ $allowedPages = [
     'delete-account',
     'download-apk',
     'download-app',
+    'status',
     'logout',
 ];
 if (!is_string($page) || !in_array($page, $allowedPages, true)) {
@@ -125,6 +127,10 @@ if ($page === 'mobile-sw') {
 // APK Android EWS Monitor (bagian #unduh di landing page).
 if ($page === 'download-apk') {
     serve_app_download();
+}
+// Halaman status publik tanpa login (boleh disematkan dengan &embed=1).
+if ($page === 'status') {
+    render_public_status_page();
 }
 if ($page === 'download-app') {
     redirect_to('/?page=home#unduh');

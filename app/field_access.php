@@ -219,7 +219,8 @@ function point_user_may_open(string $page, string $section): bool
         return false;
     }
     if ($page === 'dashboard') {
-        return $section === 'security';
+        // Sama dengan menu yang tampil untuk akun titik (views.php): keamanan akun, prediksi, laporan lapangan.
+        return in_array($section, ['security', 'forecast', 'field-reports'], true);
     }
 
     return true;

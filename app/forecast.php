@@ -849,6 +849,19 @@ function forecast_get(string $type, array $station, array $thresholds, bool $ref
     return forecast_normalize($result);
 }
 
+// Hasil prediksi dari cache saja (tanpa menghitung ulang atau memanggil API luar), untuk halaman
+// publik dan ringkasan harian; null bila belum ada atau lebih tua dari $maxAge detik.
+function forecast_cached(string $type, string $code, int $maxAge): ?array
+{
+    $file = forecast_cache_file($type, $code);
+    if (!is_file($file) || filemtime($file) < time() - $maxAge) {
+        return null;
+    }
+    $cached = json_decode((string) file_get_contents($file), true);
+
+    return is_array($cached) && isset($cached['points'], $cached['summary']) ? $cached : null;
+}
+
 // Peta (bukan daftar) di JSON meskipun kosong.
 function forecast_normalize(array $result): array
 {

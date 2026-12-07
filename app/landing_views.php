@@ -119,6 +119,7 @@ function render_landing_page(?array $user): void
                 <a href="#fitur">Fitur</a>
                 <a href="#peran">Peran</a>
                 <a href="#unduh">Aplikasi</a>
+                <a href="/?page=status">Status EWS</a>
             </nav>
             <div class="lp-nav-actions">
                 <a class="lp-btn lp-btn-small" href="<?= e($primaryHref) ?>"><?= e($signedIn ? 'Dashboard' : 'Masuk') ?></a>
@@ -480,6 +481,7 @@ function render_landing_page(?array $user): void
                 <a href="#cara-kerja">Cara kerja</a>
                 <a href="#fitur">Fitur</a>
                 <a href="#unduh">Unduh aplikasi</a>
+                <a href="/?page=status">Status EWS publik</a>
                 <a href="<?= e($primaryHref) ?>"><?= e($signedIn ? 'Dashboard' : 'Masuk') ?></a>
             </nav>
         </div>
