@@ -349,7 +349,7 @@ function mobile_incident_json(array $event, bool $withTimeline = false): array
 function mobile_incident_find(array $user, int $id): ?array
 {
     $event = $id > 0 ? alert_event_by_id($id) : null;
-    if ($event === null || !user_has_region_access($user, (int) $event['region_id'])) {
+    if ($event === null || !alert_region_allowed($user, (int) $event['region_id'])) {
         return null;
     }
     if (!mobile_incident_can_manage($user) && (int) $event['assigned_to'] !== (int) $user['id']) {

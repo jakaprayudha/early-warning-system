@@ -955,6 +955,36 @@ function forecast_station_for(array $user, string $type, string $code): ?array
     return null;
 }
 
+// Stasiun yang diprediksi mencapai Waspada atau lebih, hanya dari cache (tanpa menghitung model),
+// untuk kartu ringkasan & halaman monitoring. Urut level tertinggi lalu jam mulai paling awal.
+function forecast_cached_risk_for(array $user, int $maxAge = 3 * 3600): array
+{
+    $items = [];
+    foreach (array_keys(forecast_meta()) as $type) {
+        if (!user_can_view_ews($user, $type)) {
+            continue;
+        }
+        foreach (ews_stations_for($user, $type) as $station) {
+            $cached = forecast_cached($type, (string) $station['code'], $maxAge);
+            $level = (string) ($cached['summary']['level'] ?? 'normal');
+            if ($cached === null || forecast_rank($level) < forecast_rank('watch')) {
+                continue;
+            }
+            $first = (array) ($cached['summary']['first'] ?? []);
+            $items[] = [
+                'type' => $type,
+                'code' => (string) $station['code'],
+                'name' => (string) $station['name'],
+                'level' => $level,
+                'first' => isset($first['watch']) ? (string) $first['watch'] : null,
+            ];
+        }
+    }
+    usort($items, static fn(array $a, array $b): int => forecast_rank($b['level']) <=> forecast_rank($a['level']) ?: strcmp($a['first'] ?? 'z', $b['first'] ?? 'z'));
+
+    return $items;
+}
+
 // Ringkasan prediksi semua stasiun yang boleh dilihat pengguna (tanpa deret titik).
 function forecast_summary_for(array $user): array
 {

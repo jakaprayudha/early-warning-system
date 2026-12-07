@@ -285,13 +285,20 @@ Halaman detail sensor (`?page=sensor-detail&code=`) menampilkan filter tanggal (
 ## Laporan lapangan
 - Di aplikasi mobile: detail stasiun → **Kirim laporan lapangan**, atau lewat Scan QR alat. Isi kategori (normal, air naik, hujan lebat, angin kencang, gangguan alat, lainnya), level dan tinggi air yang terlihat, catatan, foto (opsional), dan lokasi GPS (opsional). Foto diperkecil di perangkat. Server lalu menyimpannya ulang sebagai JPEG maks. 1600 px tanpa EXIF di `storage/uploads/field-reports/` (folder harus bisa ditulis web server). Foto hanya disajikan lewat `?page=mobile-api&action=report-photo&id=` ke pengguna yang berhak.
 - Daftar laporan ada di aplikasi (**Peringatan → Laporan lapangan**, atau `#/report`) dan di web (**Pemantauan → Laporan lapangan**). Status: Baru → Ditindaklanjuti → Selesai, dengan catatan tindak lanjut. Status bisa diubah oleh peran dengan izin menangani peringatan (operator, petugas lapangan, admin sistem).
+- Dari web: tombol **+ Kirim laporan lapangan** di menu Laporan lapangan (pilih stasiun) dan di halaman monitoring setiap stasiun. Isiannya sama dengan aplikasi (foto opsional; lokasi GPS hanya dari aplikasi).
 - Laporan baru mengirim push ke pengguna lain yang berlangganan dan berhak menangani stasiun itu. Pembuatan laporan dan perubahan status tercatat di audit.
 - API mobile (POST wajib header `X-EWS-App: 1`): `reports`, `report`, `report-photo`, `report-create` (multipart), `report-status`.
 
 ## SOP & checklist respons
 - Menu web **Master data → SOP & checklist**: daftar langkah per jenis EWS dan level (Waspada/Siaga/Awas). Langkah bisa ditambah, diubah, diurutkan, dinonaktifkan, atau dihapus. Contoh langkah bawaan diisi otomatis saat tabel masih kosong.
 - Di aplikasi: detail stasiun → **Checklist SOP**. Level mengikuti status terukur. Bila stasiun normal tetapi diprediksi naik, checklist dibuka sebagai *persiapan (prediksi)*. Setiap centang membuat atau melanjutkan satu pelaksanaan (`sop_runs`, dipakai ulang hingga 48 jam) dan tercatat di `sop_checks` serta di audit (`sop.checked`/`sop.unchecked`/`sop.closed`). Riwayat pelaksanaan beserta progresnya tampil di halaman SOP web.
+- Dari web: bagian **Checklist SOP** di halaman monitoring stasiun. Level otomatis mengikuti kondisi terukur, atau prediksi bila stasiun normal tetapi diprediksi naik. Level juga bisa dipilih manual (Waspada/Siaga/Awas). Setiap centang tercatat dengan nama dan waktu, sama seperti dari aplikasi.
 - Migrasi: `20261207_01_field_reports_sop.sql` (`php bin/migrate.php`).
+
+## Halaman monitoring stasiun: prediksi, laporan & SOP
+- Di bawah grafik setiap halaman monitoring (cuaca, sungai, pasang surut, tornado) ada panel lapangan berisi ringkasan **Prediksi 24 jam** (level, puncak, jam mulai Waspada, tautan detail), **3 laporan lapangan terbaru** stasiun itu, formulir **Kirim laporan lapangan**, dan **Checklist SOP**. Prediksi dibaca dari cache (maks. 3 jam), jadi halaman tidak menunggu perhitungan model.
+- **Ringkasan** dashboard menampilkan kartu **Diprediksi naik (24 jam)** dan **Laporan lapangan baru**. Menu samping menampilkan angka penanda untuk kejadian yang belum diakui (atau yang ditugaskan kepada petugas) dan laporan baru.
+- Akun titik EWS (petugas lapangan/perangkat desa) kini bisa **ditugaskan menangani kejadian** di wilayah titik-titiknya. Kejadian yang ditugaskan tampil di menu **Kejadian aktif** (web) dan di aplikasi. Akun itu hanya bisa menambah catatan.
 
 ## Kejadian aktif di aplikasi mobile
 - Menu **Peringatan** di aplikasi menampilkan **Kejadian aktif** (tabel `alert_events`) di atas daftar level stasiun. Ketuk sebuah kejadian untuk melihat detail dan riwayat tindakannya (`#/incident/ID`).

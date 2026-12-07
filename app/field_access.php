@@ -215,8 +215,12 @@ function save_user_profile(int $userId, array $profile): void
 // Halaman yang boleh dibuka akun titik EWS. false → arahkan ke halaman EWS-nya.
 function point_user_may_open(string $page, string $section): bool
 {
-    if (in_array($page, ['admin', 'alerts', 'history'], true)) {
+    if (in_array($page, ['admin', 'history'], true)) {
         return false;
+    }
+    if ($page === 'alerts') {
+        // Hanya kejadian yang ditugaskan kepadanya (list_alert_events/alert_event_is_visible), tindakan: catatan.
+        return $_SERVER['REQUEST_METHOD'] !== 'POST' || in_array($_POST['action'] ?? '', ['note'], true);
     }
     if ($page === 'dashboard') {
         // Sama dengan menu yang tampil untuk akun titik (views.php): keamanan akun, prediksi, laporan lapangan.

@@ -54,7 +54,7 @@ function render_field_reports_page(array $user, ?string $message, ?string $error
             <div>
                 <p class="eyebrow">DARI LAPANGAN</p>
                 <h2>Laporan lapangan <span><?= array_sum($counts) ?></span></h2>
-                <p class="section-note">Kondisi yang dikirim petugas dan perangkat desa dari aplikasi mobile (foto, catatan, tingkat yang terlihat, lokasi GPS). Laporan baru dikirim sebagai push ke petugas penanganan.</p>
+                <p class="section-note">Kondisi yang dikirim petugas dan perangkat desa dari aplikasi mobile atau web (foto, catatan, tingkat yang terlihat, lokasi GPS dari aplikasi). Laporan baru dikirim sebagai push ke petugas penanganan.</p>
             </div>
             <a class="export-link" href="<?= e($link($status, $type)) ?>">Muat ulang ↻</a>
         </div>
@@ -70,8 +70,9 @@ function render_field_reports_page(array $user, ?string $message, ?string $error
                 <a class="<?= $type === $key ? 'is-active' : '' ?>" href="<?= e($link($status, $key)) ?>"><?= e($label) ?></a>
             <?php endforeach; ?>
         </nav>
+        <?php render_field_report_form($user, null, '/?page=dashboard&section=field-reports'); ?>
         <?php if ($rows === []): ?>
-            <div class="panel hazard-empty"><strong>Belum ada laporan</strong><p>Laporan dikirim dari aplikasi mobile: detail stasiun → Kirim laporan lapangan.</p></div>
+            <div class="panel hazard-empty"><strong>Belum ada laporan</strong><p>Kirim laporan dari tombol di atas, dari halaman monitoring stasiun, atau dari aplikasi mobile (detail stasiun → Kirim laporan lapangan).</p></div>
         <?php else: ?>
             <div class="fr-grid">
                 <?php foreach ($rows as $r): ?>
@@ -223,6 +224,9 @@ function handle_field_ops_post(array $user, string $section): never
         if ($section === 'field-reports') {
             $back .= (isset($_GET['status']) && is_string($_GET['status']) ? '&status=' . rawurlencode($_GET['status']) : '')
                 . (isset($_GET['type']) && is_string($_GET['type']) ? '&type=' . rawurlencode($_GET['type']) : '');
+            if ($action === 'create' || $action === 'sop-check') {
+                field_ops_station_post($user, $action);
+            }
             if ($action !== 'status') {
                 throw new InvalidArgumentException('Aksi tidak dikenal.');
             }
@@ -250,4 +254,245 @@ function handle_field_ops_post(array $user, string $section): never
         flash('error', $error->getMessage());
     }
     redirect_to($back);
+}
+
+// ---------------------------------------------------------------- laporan & checklist SOP dari web
+
+// Alamat kembali yang aman setelah kirim laporan/centang SOP: halaman monitoring stasiun atau daftar laporan.
+function field_ops_back_url(string $raw): string
+{
+    return preg_match('#^/\?page=(weather|river|tide|tornado)-monitor&code=[A-Za-z0-9._-]{1,60}$#', $raw) === 1
+        ? $raw : '/?page=dashboard&section=field-reports';
+}
+
+function field_ops_monitor_url(string $type, string $code): string
+{
+    return '/?page=' . ews_types()[$type]['page'] . '&code=' . rawurlencode($code);
+}
+
+// Kirim laporan (multipart) dan centang langkah SOP dari web; aturan sama dengan API mobile.
+function field_ops_station_post(array $user, string $action): never
+{
+    $back = field_ops_back_url(post_value('back'));
+    $anchor = $action === 'create' ? '#lapangan' : '#sop';
+    try {
+        if ($action === 'create' && $_POST === [] && (int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
+            throw new InvalidArgumentException('Ukuran kiriman terlalu besar. Perkecil foto lalu coba lagi.');
+        }
+        $target = post_value('station');
+        [$type, $code] = array_pad(explode('|', $target, 2), 2, '');
+        $station = forecast_station_for($user, $type, $code);
+        if ($station === null) {
+            throw new InvalidArgumentException('Stasiun tidak ditemukan atau bukan bagian dari akses Anda.');
+        }
+        if ($action === 'create') {
+            $photo = is_array($_FILES['photo'] ?? null) ? $_FILES['photo'] : null;
+            $row = field_report_create($user, $type, $station, $_POST, $photo);
+            flash('message', 'Laporan #' . (int) $row['id'] . ' terkirim. Petugas penanganan mendapat pemberitahuan.');
+        } else {
+            $level = post_value('level');
+            if (!isset(sop_levels()[$level])) {
+                throw new InvalidArgumentException('Level tidak valid.');
+            }
+            sop_check($user, $type, $station, $level, post_value('mode'), (int) post_value('step_id'), post_value('done') === '1', post_value('note'));
+            flash('message', post_value('done') === '1' ? 'Langkah SOP dicentang.' : 'Centang langkah SOP dibatalkan.');
+            $back .= str_contains($back, 'monitor') ? '&sop=' . rawurlencode($level) : '';
+        }
+    } catch (InvalidArgumentException $error) {
+        flash('error', $error->getMessage());
+    } catch (PDOException $error) {
+        error_log('[FIELD OPS WEB] ' . $error->getMessage());
+        flash('error', 'Fitur belum siap di server (jalankan migrasi database).');
+    }
+    redirect_to($back . $anchor);
+}
+
+// Formulir kirim laporan. $fixed = [type, station] di halaman monitoring; null = pilih stasiun (halaman Laporan).
+function render_field_report_form(array $user, ?array $fixed, string $back): void
+{
+    $options = [];
+    if ($fixed === null) {
+        foreach (sop_type_labels() as $type => $label) {
+            if (!user_can_view_ews($user, $type)) {
+                continue;
+            }
+            foreach (ews_stations_for($user, $type) as $station) {
+                $options[$type . '|' . $station['code']] = $label . ' · ' . $station['name'];
+            }
+        }
+        if ($options === []) {
+            return;
+        }
+    }
+    ?>
+    <details class="panel fr-create" id="kirim-laporan">
+        <summary>+ Kirim laporan lapangan</summary>
+        <form method="post" action="/?page=dashboard&amp;section=field-reports" enctype="multipart/form-data" class="fr-create-form">
+            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+            <input type="hidden" name="action" value="create">
+            <input type="hidden" name="back" value="<?= e($back) ?>">
+            <?php if ($fixed !== null): ?>
+                <input type="hidden" name="station" value="<?= e($fixed[0] . '|' . $fixed[1]['code']) ?>">
+            <?php else: ?>
+                <label class="fr-wide">Stasiun
+                    <select name="station" required>
+                        <option value="">Pilih stasiun…</option>
+                        <?php foreach ($options as $value => $label): ?><option value="<?= e($value) ?>"><?= e($label) ?></option><?php endforeach; ?>
+                    </select>
+                </label>
+            <?php endif; ?>
+            <label>Jenis laporan
+                <select name="category" required>
+                    <?php foreach (field_report_categories() as $value => $label): ?><option value="<?= e($value) ?>"><?= e($label) ?></option><?php endforeach; ?>
+                </select>
+            </label>
+            <label>Tingkat yang terlihat <small>(opsional)</small>
+                <select name="level">
+                    <option value="">Tidak dinilai</option>
+                    <?php foreach (field_report_level_labels() as $value => $label): ?><option value="<?= e($value) ?>"><?= e($label) ?></option><?php endforeach; ?>
+                </select>
+            </label>
+            <label>Nilai yang terlihat <small>(opsional, mis. tinggi air)</small>
+                <input type="text" name="value" inputmode="decimal" maxlength="20" placeholder="Mis. 152">
+            </label>
+            <label>Foto <small>(opsional, maks. ±8 MB)</small>
+                <input type="file" name="photo" accept="image/jpeg,image/png,image/webp">
+            </label>
+            <label class="fr-wide">Catatan
+                <textarea name="note" rows="3" maxlength="2000" placeholder="Kondisi di lokasi, mis. air setinggi lutut di jalan desa"></textarea>
+            </label>
+            <div class="fr-wide fr-create-actions">
+                <button type="submit" class="save-button">Kirim laporan</button>
+                <small>Laporan baru diteruskan sebagai pemberitahuan ke petugas penanganan. Foto disimpan ulang tanpa data lokasi (EXIF).</small>
+            </div>
+        </form>
+    </details>
+    <?php
+}
+
+// Panel lapangan di halaman monitoring stasiun: prediksi, laporan terbaru, kirim laporan, checklist SOP.
+function render_station_field_panel(string $type, array $monitorStation): void
+{
+    $user = signed_in_user();
+    if ($user === null) {
+        return;
+    }
+    $station = forecast_station_for($user, $type, (string) ($monitorStation['code'] ?? ''));
+    if ($station === null) {
+        return;
+    }
+    $code = (string) $station['code'];
+    $back = field_ops_monitor_url($type, $code);
+    $levels = forecast_level_labels();
+    $message = flash('message');
+    $error = flash('error');
+    $thresholds = mobile_station_thresholds($type, $station);
+    $cached = forecast_cached($type, $code, 3 * 3600);
+    $latest = forecast_latest_observed((int) $station['id'], $type);
+    $measured = $latest !== null && $latest['t'] >= time() - 3 * 3600 ? forecast_level((float) $latest['v'], $thresholds) : 'normal';
+    $predicted = (string) ($cached['summary']['level'] ?? 'normal');
+    $peak = (array) ($cached['summary']['peak'] ?? []);
+    $first = (array) ($cached['summary']['first'] ?? []);
+    $meta = forecast_meta()[$type];
+    try {
+        $reports = array_map(static fn(array $row): array => field_report_json($row, $user), field_report_list($user, ['type' => $type, 'code' => $code], 3));
+    } catch (PDOException) {
+        $reports = null;
+    }
+    // Level checklist: terukur bila Waspada+, jika tidak dari prediksi (persiapan); bisa dipilih manual (?sop=).
+    $autoLevel = forecast_rank($measured) >= forecast_rank('watch') ? $measured : (forecast_rank($predicted) >= forecast_rank('watch') ? $predicted : null);
+    $sopLevel = is_string($_GET['sop'] ?? null) && isset(sop_levels()[$_GET['sop']]) ? $_GET['sop'] : $autoLevel;
+    $sopMode = $sopLevel !== null && $sopLevel === $measured ? 'measured' : ($sopLevel !== null && $sopLevel === $predicted ? 'forecast' : 'measured');
+    try {
+        $sop = $sopLevel === null ? null : sop_state($type, $station, $sopLevel);
+    } catch (PDOException) {
+        $sop = null;
+    }
+    $csrf = e(csrf_token());
+    $forecastHref = '/?page=dashboard&section=forecast&type=' . rawurlencode($type) . '&code=' . rawurlencode($code);
+    ?>
+    <section class="station-field" id="lapangan" aria-label="Prediksi, laporan, dan checklist stasiun">
+        <?php if ($message !== null): ?><div class="notice" role="status"><?= e($message) ?></div><?php endif; ?>
+        <?php if ($error !== null): ?><div class="admin-error" role="alert"><?= e($error) ?></div><?php endif; ?>
+        <div class="station-field-grid">
+            <article class="panel sf-card sf-forecast sf-<?= e($cached === null ? 'none' : $predicted) ?>">
+                <div class="sf-head"><h2>Prediksi 24 jam</h2><a href="<?= e($forecastHref) ?>">Detail →</a></div>
+                <?php if ($cached === null): ?>
+                    <p class="sf-muted">Prediksi belum tersedia. Buka detail untuk menghitungnya.</p>
+                <?php else: ?>
+                    <p class="sf-level"><span class="weather-level river-<?= e($predicted) ?>"><?= e($levels[$predicted] ?? $predicted) ?></span></p>
+                    <?php if (isset($peak['v'])): ?><p>Puncak <strong><?= e(forecast_fmt((float) $peak['v'], (int) $meta['decimals'])) ?> <?= e($meta['unit']) ?></strong> <?= e(forecast_clock((string) $peak['t'])) ?></p><?php endif; ?>
+                    <?php if (isset($first['watch'])): ?><p>Waspada mulai <strong><?= e(forecast_clock((string) $first['watch'])) ?></strong> <small>(<?= e(forecast_in_hours((string) $first['watch'])) ?>)</small></p>
+                    <?php else: ?><p class="sf-muted">Tidak diprediksi mencapai Waspada dalam 24 jam.</p><?php endif; ?>
+                <?php endif; ?>
+            </article>
+            <article class="panel sf-card sf-reports">
+                <div class="sf-head"><h2>Laporan lapangan</h2><a href="/?page=dashboard&amp;section=field-reports&amp;type=<?= e($type) ?>">Semua →</a></div>
+                <?php if ($reports === null): ?>
+                    <p class="sf-muted">Fitur laporan belum diaktifkan di server.</p>
+                <?php elseif ($reports === []): ?>
+                    <p class="sf-muted">Belum ada laporan untuk stasiun ini.</p>
+                <?php else: ?>
+                    <ul class="sf-report-list">
+                        <?php foreach ($reports as $r): ?>
+                            <li>
+                                <?php if ($r['photo'] !== null): ?><img src="<?= e($r['photo']) ?>" alt="" loading="lazy"><?php else: ?><span class="sf-noimg" aria-hidden="true">✎</span><?php endif; ?>
+                                <div>
+                                    <strong><?= e($r['category_label']) ?><?= $r['level'] ? ' · ' . e($levels[$r['level']] ?? $r['level']) : '' ?></strong>
+                                    <?php if ($r['note'] !== ''): ?><p><?= e(mb_strimwidth((string) $r['note'], 0, 110, '…')) ?></p><?php endif; ?>
+                                    <small><?= e($r['reporter']) ?> · <?= e(forecast_clock((string) $r['created_at'])) ?> · <?= e($r['status_label']) ?></small>
+                                </div>
+                            </li>
+                        <?php endforeach; ?>
+                    </ul>
+                <?php endif; ?>
+            </article>
+        </div>
+        <?php if ($reports !== null): render_field_report_form($user, [$type, $station], $back); endif; ?>
+
+        <article class="panel sf-sop" id="sop">
+            <div class="sf-head">
+                <h2>Checklist SOP</h2>
+                <nav class="fc-tabs" aria-label="Level SOP">
+                    <?php foreach (sop_levels() as $value => $label): ?>
+                        <a class="<?= $sopLevel === $value ? 'is-active' : '' ?>" href="<?= e($back . '&sop=' . $value) ?>#sop"><?= e($label) ?></a>
+                    <?php endforeach; ?>
+                </nav>
+            </div>
+            <?php if ($sopLevel === null): ?>
+                <p class="sf-muted">Stasiun dalam kondisi Normal dan tidak diprediksi naik. Pilih level di atas bila perlu menjalankan checklist secara manual.</p>
+            <?php elseif ($sop === null): ?>
+                <p class="sf-muted">Fitur SOP belum diaktifkan di server.</p>
+            <?php else: ?>
+                <p class="sf-muted">Level <strong><?= e($sop['level_label']) ?></strong><?= $sopMode === 'forecast' ? ' (persiapan dari prediksi)' : ($sopLevel === $measured ? ' (sesuai kondisi terukur)' : '') ?>.
+                    <?= $sop['run'] !== null ? 'Dimulai ' . e($sop['run']['started_by']) . ' · ' . e(forecast_clock($sop['run']['started_at'])) . '.' : 'Centang langkah pertama untuk memulai pelaksanaan.' ?></p>
+                <?php if ($sop['steps'] === []): ?>
+                    <p class="sf-muted">Belum ada langkah SOP untuk level ini.</p>
+                <?php else: ?>
+                    <ol class="sf-steps">
+                        <?php foreach ($sop['steps'] as $step): ?>
+                            <li class="<?= $step['done'] ? 'is-done' : '' ?>">
+                                <form method="post" action="/?page=dashboard&amp;section=field-reports">
+                                    <input type="hidden" name="csrf_token" value="<?= $csrf ?>">
+                                    <input type="hidden" name="action" value="sop-check">
+                                    <input type="hidden" name="back" value="<?= e($back) ?>">
+                                    <input type="hidden" name="station" value="<?= e($type . '|' . $code) ?>">
+                                    <input type="hidden" name="level" value="<?= e($sopLevel) ?>">
+                                    <input type="hidden" name="mode" value="<?= e($sopMode) ?>">
+                                    <input type="hidden" name="step_id" value="<?= (int) $step['id'] ?>">
+                                    <input type="hidden" name="done" value="<?= $step['done'] ? '0' : '1' ?>">
+                                    <button type="submit" class="sf-check" aria-label="<?= $step['done'] ? 'Batalkan centang' : 'Centang' ?>: <?= e($step['title']) ?>"><?= $step['done'] ? '✓' : '' ?></button>
+                                </form>
+                                <div>
+                                    <span><?= e($step['title']) ?></span>
+                                    <?php if ($step['done']): ?><small><?= e((string) $step['by']) ?> · <?= e(forecast_clock((string) $step['at'])) ?></small><?php endif; ?>
+                                </div>
+                            </li>
+                        <?php endforeach; ?>
+                    </ol>
+                <?php endif; ?>
+            <?php endif; ?>
+        </article>
+    </section>
+    <?php
 }

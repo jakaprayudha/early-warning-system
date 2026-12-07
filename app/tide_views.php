@@ -264,6 +264,7 @@ function render_tide_monitor_page(array $station): void{
                     <small data-page-info>Halaman 1 dari 1</small>
                 </nav>
             </section>
+            <?php render_station_field_panel('tide', $station); ?>
         </main>
     </body>
     </html>

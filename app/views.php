@@ -389,8 +389,8 @@ function dashboard_sections(array $user): array
         static fn (string $key): bool => ($admin || user_has_permission($user, $sections[$key]['permission']))
             && (!isset(ews_types()[$key]) || user_can_view_ews($user, $key))
             && (!in_array($key, ['forecast', 'field-reports'], true) || array_filter(array_keys(ews_types()), static fn(string $t): bool => user_can_view_ews($user, $t)) !== [])
-            // Akun titik EWS hanya melihat halaman EWS-nya, Prediksi & Laporan lapangan (titiknya sendiri), dan Keamanan akun.
-            && (!user_is_point_restricted($user) || isset(ews_types()[$key]) || in_array($key, ['security', 'forecast', 'field-reports'], true)),
+            // Akun titik EWS hanya melihat halaman EWS-nya, kejadian yang ditugaskan kepadanya, Prediksi & Laporan lapangan (titiknya sendiri), dan Keamanan akun.
+            && (!user_is_point_restricted($user) || isset(ews_types()[$key]) || in_array($key, ['alerts', 'security', 'forecast', 'field-reports'], true)),
         ARRAY_FILTER_USE_KEY
     );
 }
@@ -406,6 +406,22 @@ function render_app_shell_start(
     $pendingUsers = $user['role'] === 'system_admin'
         ? (int) db()->query("SELECT COUNT(*) FROM users WHERE status = 'pending'")->fetchColumn()
         : 0;
+    // Angka penanda menu: kejadian yang belum diakui dan laporan lapangan baru (dalam cakupan pengguna).
+    $navCounts = ['users' => $pendingUsers, 'alerts' => 0, 'field-reports' => 0];
+    try {
+        if (isset($sections['alerts'])) {
+            $navCounts['alerts'] = count(array_filter(
+                list_alert_events($user, [], true),
+                static fn(array $event): bool => $event['acknowledged_at'] === null
+                    || ((user_is_point_restricted($user) || $user['role'] === 'field_officer') && (int) $event['assigned_to'] === (int) $user['id'])
+            ));
+        }
+        if (isset($sections['field-reports']) && function_exists('field_report_counts')) {
+            $navCounts['field-reports'] = (int) field_report_counts($user)['new'];
+        }
+    } catch (PDOException) {
+        // tabel belum dimigrasikan: tanpa angka penanda
+    }
     $groups = [];
     foreach ($sections as $key => $section) {
         $groups[$section['group']][$key] = $section;
@@ -455,8 +471,8 @@ function render_app_shell_start(
                             >
                                 <span class="nav-icon" aria-hidden="true"><?= e($item['icon']) ?></span>
                                 <span><?= e($item['label']) ?></span>
-                                <?php if ($key === 'users' && $pendingUsers > 0): ?>
-                                    <span class="nav-count"><?= $pendingUsers ?></span>
+                                <?php if (($navCounts[$key] ?? 0) > 0): ?>
+                                    <span class="nav-count<?= $key === 'alerts' ? ' nav-count-alert' : '' ?>" title="<?= e(['users' => 'Pendaftar menunggu persetujuan', 'alerts' => 'Kejadian belum diakui / ditugaskan ke Anda', 'field-reports' => 'Laporan baru belum ditindaklanjuti'][$key] ?? '') ?>"><?= $navCounts[$key] > 99 ? '99+' : $navCounts[$key] ?></span>
                                 <?php endif; ?>
                             </a>
                         <?php endforeach; ?>
@@ -688,6 +704,13 @@ function render_dashboard_overview(array $user): void
         $lastDataAt = max($lastDataAt, (int) $sensor['last_data_at']);
     }
     $styles = location_map_styles();
+    $forecastRisk = forecast_cached_risk_for($user);
+    $levelLabels = forecast_level_labels();
+    try {
+        $reportCounts = field_report_counts($user);
+    } catch (PDOException) {
+        $reportCounts = null; // tabel laporan lapangan belum dimigrasikan
+    }
     $userCount = null;
     $pendingCount = null;
     if ($user['role'] === 'system_admin') {
@@ -706,7 +729,7 @@ function render_dashboard_overview(array $user): void
         </div>
         <span class="scope-chip"><span class="scope-chip-dot"></span><?= $user['role'] === 'system_admin' ? 'Seluruh wilayah' : count($regions) . ' wilayah dalam cakupan' ?></span>
     </div>
-    <div class="metric-grid">
+    <div class="metric-grid metric-grid-6">
         <article class="metric-card">
             <div class="metric-top"><span>Lokasi dipantau</span><span class="metric-icon mint">⌖</span></div>
             <strong class="metric-value"><?= number_format($activeLocationCount, 0, ',', '.') ?></strong>
@@ -727,6 +750,16 @@ function render_dashboard_overview(array $user): void
             <strong class="metric-value"><?= number_format($regionCount, 0, ',', '.') ?></strong>
             <p class="metric-foot"><?= $user['role'] === 'system_admin' ? 'Hierarki master wilayah' : 'Termasuk wilayah turunan' ?></p>
         </article>
+        <a class="metric-card metric-link<?= $forecastRisk !== [] ? ' metric-risk' : '' ?>" href="/?page=dashboard&amp;section=forecast">
+            <div class="metric-top"><span>Diprediksi naik (24 jam)</span><span class="metric-icon amber">◔</span></div>
+            <strong class="metric-value"><?= count($forecastRisk) ?></strong>
+            <p class="metric-foot"><?php if ($forecastRisk === []): ?>Tidak ada stasiun diprediksi mencapai Waspada<?php else: $top = $forecastRisk[0]; ?><?= e($top['name']) ?> · <?= e($levelLabels[$top['level']] ?? $top['level']) ?><?= $top['first'] !== null ? ' ' . e(forecast_clock($top['first'])) : '' ?><?php endif; ?> →</p>
+        </a>
+        <a class="metric-card metric-link<?= ($reportCounts['new'] ?? 0) > 0 ? ' metric-risk' : '' ?>" href="/?page=dashboard&amp;section=field-reports">
+            <div class="metric-top"><span>Laporan lapangan baru</span><span class="metric-icon mint">✎</span></div>
+            <strong class="metric-value"><?= $reportCounts === null ? '—' : number_format((int) $reportCounts['new'], 0, ',', '.') ?></strong>
+            <p class="metric-foot"><?= $reportCounts === null ? 'Fitur laporan belum diaktifkan' : number_format((int) $reportCounts['in_progress'], 0, ',', '.') . ' sedang ditindaklanjuti · ' . number_format((int) $reportCounts['resolved'], 0, ',', '.') . ' selesai' ?> →</p>
+        </a>
     </div>
     <div class="dashboard-grid">
         <section class="panel map-panel">
@@ -1020,6 +1053,7 @@ function render_alert_event_card(array $event, array $user, bool $history = fals
     $severity = alert_severities()[$event['severity']] ?? $event['severity'];
     $canOperate = !$history
         && in_array($user['role'], ['system_admin', 'operator'], true)
+        && !user_is_point_restricted($user)
         && $event['handling_status'] === 'open';
     $timeline = alert_event_timeline((int) $event['id']);
     $assignees = $canOperate
@@ -1118,7 +1152,7 @@ function render_alert_event_card(array $event, array $user, bool $history = fals
                     <button class="action-button close-action" type="submit">Tutup kejadian</button>
                 </form>
             </div>
-        <?php elseif (!$history && $user['role'] === 'field_officer' && (int) $event['assigned_to'] === (int) $user['id'] && $event['handling_status'] === 'open'): ?>
+        <?php elseif (!$history && ($user['role'] === 'field_officer' || user_is_point_restricted($user)) && (int) $event['assigned_to'] === (int) $user['id'] && $event['handling_status'] === 'open'): ?>
             <form method="post" action="/?page=alerts" class="field-note-form">
                 <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                 <input type="hidden" name="action" value="note">
@@ -1162,7 +1196,7 @@ function render_alerts_page(
     ?string $error = null,
     array $filters = []
 ): void {
-    $canCreate = in_array($user['role'], ['system_admin', 'operator'], true);
+    $canCreate = in_array($user['role'], ['system_admin', 'operator'], true) && !user_is_point_restricted($user);
     $hazards = alert_hazards(true);
     $severities = alert_severities();
     $openCount = count_alert_events($user, 'open');

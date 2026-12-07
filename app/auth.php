@@ -631,10 +631,37 @@ function alert_event_by_id(int $eventId): ?array
     return $event ?: null;
 }
 
+// Akun titik EWS (petugas lapangan/perangkat desa) tidak punya cakupan wilayah, tetapi boleh ditugaskan
+// menangani kejadian di wilayah titik-titiknya. Untuk kejadian, cakupannya = wilayah titik tersebut.
+function alert_point_region_ids(?array $user): array
+{
+    if (!function_exists('user_location_ids') || $user === null) {
+        return [];
+    }
+    $ids = user_location_ids($user);
+    if ($ids === null) {
+        return [];
+    }
+    $statement = db()->prepare('SELECT DISTINCT region_id FROM monitoring_locations WHERE region_id IS NOT NULL AND id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')');
+    $statement->execute($ids);
+
+    return array_map('intval', $statement->fetchAll(PDO::FETCH_COLUMN));
+}
+
+function alert_region_allowed(?array $user, int $regionId): bool
+{
+    return user_has_region_access($user, $regionId) || in_array($regionId, alert_point_region_ids($user), true);
+}
+
 function alert_event_is_visible(?array $user, int $eventId): bool
 {
     $event = alert_event_by_id($eventId);
-    return $event !== null && user_has_region_access($user, (int) $event['region_id']);
+    if ($event === null || !alert_region_allowed($user, (int) $event['region_id'])) {
+        return false;
+    }
+    // Akun titik hanya melihat kejadian yang ditugaskan kepadanya.
+    return !function_exists('user_is_point_restricted') || !user_is_point_restricted($user)
+        || (int) $event['assigned_to'] === (int) ($user['id'] ?? 0);
 }
 
 function list_alert_events(array $user, array $filters = [], bool $activeOnly = false): array
@@ -645,6 +672,12 @@ function list_alert_events(array $user, array $filters = [], bool $activeOnly = 
         static fn (array $region): int => (int) $region['id'],
         user_regions($user)
     );
+    $pointUser = function_exists('user_is_point_restricted') && user_is_point_restricted($user);
+    if ($pointUser) {
+        $regionIds = array_values(array_unique(array_merge($regionIds, alert_point_region_ids($user))));
+        $conditions[] = 'events.assigned_to = :point_user';
+        $params[':point_user'] = (int) $user['id'];
+    }
 
     if ($regionIds === []) {
         return [];
@@ -737,6 +770,10 @@ function count_alert_events(array $user, string $status, ?string $severity = nul
         static fn (array $region): int => (int) $region['id'],
         user_regions($user)
     );
+    $pointUser = function_exists('user_is_point_restricted') && user_is_point_restricted($user);
+    if ($pointUser) {
+        $regionIds = array_values(array_unique(array_merge($regionIds, alert_point_region_ids($user))));
+    }
     if ($regionIds === []) {
         return 0;
     }
@@ -748,7 +785,7 @@ function count_alert_events(array $user, string $status, ?string $severity = nul
         $sql .= ' AND severity = ?';
         $params[] = $severity;
     }
-    if ($user['role'] === 'field_officer') {
+    if ($user['role'] === 'field_officer' || $pointUser) {
         $sql .= ' AND assigned_to = ?';
         $params[] = (int) $user['id'];
     }
@@ -769,7 +806,7 @@ function alert_event_assignees(int $regionId): array
 
     return array_values(array_filter(
         $users,
-        static fn (array $candidate): bool => user_has_region_access($candidate, $regionId)
+        static fn (array $candidate): bool => alert_region_allowed($candidate, $regionId)
     ));
 }
 
@@ -860,13 +897,15 @@ function handle_alert_event(int $eventId, int $actorId, string $action, array $d
     $actorStatement->execute(['id' => $actorId]);
     $actor = $actorStatement->fetch();
     if (!$actor || $actor['status'] !== 'active'
-        || !user_has_region_access($actor, (int) $event['region_id'])) {
+        || !alert_region_allowed($actor, (int) $event['region_id'])) {
         throw new InvalidArgumentException('Anda tidak memiliki akses ke kejadian ini.');
     }
 
-    $isOperator = in_array($actor['role'], ['system_admin', 'operator'], true);
+    // Petugas lapangan dan akun titik EWS hanya boleh menambah catatan pada kejadian yang ditugaskan kepadanya.
+    $pointActor = function_exists('user_is_point_restricted') && user_is_point_restricted($actor);
+    $isOperator = in_array($actor['role'], ['system_admin', 'operator'], true) && !$pointActor;
     if (!$isOperator && !(
-        $actor['role'] === 'field_officer'
+        ($actor['role'] === 'field_officer' || $pointActor)
         && (int) $event['assigned_to'] === $actorId
         && $action === 'note'
     )) {
@@ -903,7 +942,7 @@ function handle_alert_event(int $eventId, int $actorId, string $action, array $d
             );
             $assigneeStatement->execute(['id' => $assigneeId]);
             $assignee = $assigneeStatement->fetch();
-            if (!$assignee || !user_has_region_access($assignee, (int) $event['region_id'])) {
+            if (!$assignee || !alert_region_allowed($assignee, (int) $event['region_id'])) {
                 throw new InvalidArgumentException('Petugas harus aktif dan memiliki cakupan wilayah kejadian.');
             }
             $update = $connection->prepare(
