@@ -2,12 +2,86 @@
 
 declare(strict_types=1);
 
+function health_ews_live_data(?int $now = null): array
+{
+    static $cache = null;
+    if ($cache !== null) {
+        return $cache;
+    }
+
+    $cache = [];
+    if (!function_exists('ews_sync_sensors') || !function_exists('ews_api_rows_for_date')) {
+        return $cache;
+    }
+
+    $now ??= time();
+    $cutoff24h = $now - 86400;
+    $maxTs = $now + (defined('INGEST_FUTURE_TOLERANCE') ? INGEST_FUTURE_TOLERANCE : 300);
+    $tz = new DateTimeZone('Asia/Jakarta');
+    $today = (new DateTimeImmutable('@' . $now))->setTimezone($tz);
+    $dates = [$today->modify('-1 day')->format('Y-m-d'), $today->format('Y-m-d')];
+
+    try {
+        $mapped = ews_sync_sensors();
+    } catch (Throwable) {
+        return $cache;
+    }
+
+    $byDevice = [];
+    $started = microtime(true);
+    $consecutiveErrors = 0;
+    foreach ($mapped as $sensor) {
+        $device = (string) $sensor['device'];
+        if (!array_key_exists($device, $byDevice)) {
+            if ($consecutiveErrors >= 2 || microtime(true) - $started > 15.0) {
+                $byDevice[$device] = ['latest' => null, 'timestamps' => []];
+            } else {
+                try {
+                    $seen = [];
+                    $latest = null;
+                    foreach ($dates as $date) {
+                        foreach (ews_api_rows_for_date($device, $date) as $item) {
+                            $ts = $item['_at']->getTimestamp();
+                            if ($ts > $maxTs) {
+                                continue;
+                            }
+                            if ($latest === null || $ts > $latest) {
+                                $latest = $ts;
+                            }
+                            if ($ts >= $cutoff24h) {
+                                $seen[$ts] = true;
+                            }
+                        }
+                    }
+                    $timestamps = array_keys($seen);
+                    sort($timestamps);
+                    $byDevice[$device] = ['latest' => $latest, 'timestamps' => $timestamps];
+                    $consecutiveErrors = 0;
+                } catch (Throwable) {
+                    $byDevice[$device] = ['latest' => null, 'timestamps' => []];
+                    $consecutiveErrors++;
+                }
+            }
+        }
+        $cache[(int) $sensor['id']] = $byDevice[$device];
+    }
+
+    return $cache;
+}
+
 function health_sensor_rows(array $user): array
 {
     $now = time();
+    $liveBySensor = health_ews_live_data($now);
     $rows = [];
     foreach (list_sensors($user) as $sensor) {
-        $last = max((int) ($sensor['last_heartbeat_at'] ?? 0), (int) ($sensor['last_data_at'] ?? 0));
+        $dbLast = max((int) ($sensor['last_heartbeat_at'] ?? 0), (int) ($sensor['last_data_at'] ?? 0));
+        $liveLast = (int) ($liveBySensor[(int) $sensor['id']]['latest'] ?? 0);
+        $last = max($dbLast, $liveLast);
+        if ($liveLast > $dbLast && $sensor['status'] === 'active') {
+            $sensor['last_data_at'] = max((int) ($sensor['last_data_at'] ?? 0), $liveLast);
+            $sensor['health'] = sensor_health($sensor, $now);
+        }
         $interval = (int) $sensor['expected_interval_minutes'] * 60;
         $sensor['last_seen'] = $last > 0 ? $last : null;
         $sensor['overdue_seconds'] = $last > 0 && $sensor['health'] === 'delayed' ? $now - $last - $interval : 0;
@@ -57,9 +131,13 @@ function health_service_checks(): array
 
 function health_ingest_stats(array $user): array
 {
+    $now = time();
+    $liveBySensor = health_ews_live_data($now);
+    $scopedSensors = $liveBySensor === [] ? [] : list_sensors($user);
     $rows = [];
     foreach ([['1 jam', 3600], ['24 jam', 86400]] as [$label, $seconds]) {
-        $params = [time() - $seconds];
+        $windowStart = $now - $seconds;
+        $params = [$windowStart];
         $scope = ingest_scope_filter($user, $params);
         $statement = db()->prepare(
             'SELECT COUNT(*) AS total,
@@ -71,7 +149,28 @@ function health_ingest_stats(array $user): array
         );
         $statement->execute($params);
         $row = $statement->fetch();
-        $rows[$label] = ['total' => (int) $row['total'], 'good' => (int) $row['good'], 'latest' => $row['latest'] === null ? null : (int) $row['latest']];
+        $total = (int) $row['total'];
+        $good = (int) $row['good'];
+        $latest = $row['latest'] === null ? null : (int) $row['latest'];
+
+        foreach ($scopedSensors as $sensor) {
+            $live = $liveBySensor[(int) $sensor['id']] ?? null;
+            if ($live === null || $live['timestamps'] === []) {
+                continue;
+            }
+            $dbCutoff = (int) ($sensor['last_data_at'] ?? 0);
+            foreach ($live['timestamps'] as $ts) {
+                if ($ts >= $windowStart && $ts > $dbCutoff) {
+                    $total++;
+                    $good++;
+                    if ($latest === null || $ts > $latest) {
+                        $latest = $ts;
+                    }
+                }
+            }
+        }
+
+        $rows[$label] = ['total' => $total, 'good' => $good, 'latest' => $latest];
     }
 
     return $rows;
