@@ -66,6 +66,8 @@
         push: { checked: false, enabled: false, subscribed: false, busy: false }, // Web Push (app/push.php)
         reports: {},        // kunci ('all' | jenis:kode | status:…) → { items, counts, canHandle, at, error }
         report: null,       // { id, item, error } laporan yang sedang dibuka
+        incidents: null,    // { items, canManage, at, error, loading } kejadian aktif
+        incident: null,     // { id, item, assignees, canManage, error } kejadian yang sedang dibuka
         draft: null,        // isian formulir laporan (bertahan saat layar dirender ulang)
         sop: null,          // { key, data, error, busy } checklist SOP stasiun yang sedang dibuka
         sopLevel: {},       // jenis:kode → level checklist yang dipilih pengguna
@@ -673,6 +675,7 @@
         const { name, args } = route();
         if (name !== 's') state.detail = null;
         switch (name) {
+            case 'incident': return renderIncidentDetail(args[0]);
             case 'report': return args[0] === 'new' ? renderReportForm(args[1], args[2]) : (args[0] ? renderReportDetail(args[0]) : renderReports());
             case 'ews': return renderEws(args[0]);
             case 's': return renderDetail(args[0], args[1]);
@@ -1197,7 +1200,10 @@
         const reportsAll = state.reports.all;
         if (!reportsAll || Date.now() - reportsAll.at > 120000) loadReports('all', {});
         const newReports = reportsAll && reportsAll.counts ? reportsAll.counts.new : 0;
+        const incidents = state.incidents;
+        if (!incidents || (!incidents.loading && Date.now() - incidents.at > 60000)) loadIncidents();
         append(view, [
+            incidentSection(),
             h('a', { class: 'card report-link', href: '#/report' },
                 h('span', { class: 'report-link-icon', 'aria-hidden': 'true' }, '📝'),
                 h('span', { class: 'alert-body' }, h('b', null, 'Laporan lapangan'), h('span', null, newReports ? newReports + ' laporan baru belum ditindaklanjuti' : 'Kondisi dari petugas & perangkat desa')),
@@ -1208,6 +1214,149 @@
             late.length ? h('div', { class: 'list' }, late.map(alertItem)) : h('div', { class: 'card empty' }, 'Semua stasiun mengirim data terbaru.'),
             h('p', { class: 'muted install-hint' }, 'Data dianggap terlambat bila pembacaan terakhir lebih dari ' + (state.catalog.stale_minutes || 15) + ' menit lalu.'),
         ]);
+    }
+
+    // ------------------------------------------------------------ kejadian aktif
+
+    async function loadIncidents() {
+        state.incidents = Object.assign({ items: null }, state.incidents, { loading: true, at: Date.now() });
+        try {
+            const data = await getJSON(API + 'incidents');
+            state.incidents = { items: data.items, canManage: data.can_manage, at: Date.now(), error: false };
+        } catch (error) {
+            state.incidents = Object.assign({}, state.incidents, { loading: false, error: true, at: Date.now() });
+        }
+        if (route().name === 'alerts') render();
+    }
+
+    function incidentCard(item) {
+        const handling = [item.acknowledged_at ? 'Diakui' : 'Belum diakui', item.assignee ? 'PJ: ' + item.assignee : null].filter(Boolean).join(' · ');
+        return h('a', { class: 'card alert-item incident-item lv lv-' + item.severity, href: '#/incident/' + item.id },
+            h('span', { class: 'alert-dot' }),
+            h('span', { class: 'alert-body' },
+                h('b', null, item.location),
+                h('span', null, item.hazard_label + ' · ' + ago(item.started_at)),
+                h('span', { class: 'incident-handling' + (item.acknowledged_at ? '' : ' is-pending') }, handling)),
+            chip(item.severity));
+    }
+
+    function incidentSection() {
+        const entry = state.incidents;
+        const items = entry && entry.items;
+        const title = entry && entry.canManage === false ? 'Kejadian yang ditugaskan ke Anda' : 'Kejadian aktif';
+        return h('div', { class: 'incident-section' },
+            h('h2', { class: 'section-title' }, title, h('small', null, items ? String(items.length) : '…')),
+            items === null || items === undefined
+                ? h('div', { class: 'card empty' }, entry && entry.error ? 'Kejadian gagal dimuat.' : 'Memuat kejadian…')
+                : items.length ? h('div', { class: 'list' }, items.map(incidentCard))
+                    : h('div', { class: 'card empty' }, 'Tidak ada kejadian yang sedang ditangani.'));
+    }
+
+    async function loadIncident(id) {
+        state.incident = { id, item: null, error: false };
+        try {
+            const data = await getJSON(API + 'incident&id=' + encodeURIComponent(id));
+            state.incident = { id, item: data.item, assignees: data.assignees || [], canManage: data.can_manage, error: false };
+        } catch (error) {
+            state.incident = { id, item: null, error: true };
+        }
+        render();
+    }
+
+    function renderIncidentDetail(id) {
+        setTab('alerts');
+        setTop('Kejadian #' + id, 'Kejadian aktif', '#/alerts');
+        if (!state.incident || state.incident.id !== id) {
+            loadIncident(id);
+            return append(view, [h('div', { class: 'card empty' }, 'Memuat kejadian…')]);
+        }
+        const entry = state.incident;
+        if (!entry.item) return append(view, [h('div', { class: 'card empty' }, 'Kejadian tidak ditemukan atau bukan bagian dari akses Anda.')]);
+        const item = entry.item;
+        const when = (iso) => new Date(iso).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
+        const rows = [
+            ['Jenis bahaya', item.hazard_label],
+            ['Wilayah', item.region],
+            item.trigger ? ['Pemicu', item.trigger + (item.value ? ': ' + item.value : '')] : null,
+            item.threshold ? ['Ambang', item.threshold] : null,
+            item.source ? ['Sumber', item.source] : null,
+            ['Mulai', when(item.started_at)],
+            ['Diakui', item.acknowledged_at ? (item.acknowledged_by || '—') + ' · ' + when(item.acknowledged_at) : 'Belum diakui'],
+            ['Penanggung jawab', item.assignee || 'Belum ditetapkan'],
+        ].filter(Boolean);
+        append(view, [
+            h('section', { class: 'card report-detail lv lv-' + item.severity },
+                h('div', { class: 'report-detail-head' }, h('b', null, item.location), chip(item.severity)),
+                h('dl', { class: 'report-facts' }, rows.map(([label, value]) => [h('dt', null, label), h('dd', null, value)]))),
+            item.status === 'open' ? incidentActions(item, entry) : h('div', { class: 'card empty' }, 'Kejadian sudah ditutup' + (item.close_reason ? ': ' + item.close_reason : '.')),
+            h('h2', { class: 'section-title' }, 'Riwayat tindakan', h('small', null, String((item.timeline || []).length))),
+            h('div', { class: 'card incident-timeline' }, (item.timeline || []).map((log) => h('div', { class: 'incident-log' },
+                h('b', null, log.label),
+                log.details ? h('p', null, log.details) : null,
+                h('span', { class: 'muted' }, log.actor + ' · ' + when(log.at))))),
+        ]);
+    }
+
+    function incidentActions(item, entry) {
+        const run = async (button, action, extra, done) => {
+            button.disabled = true;
+            try {
+                const data = await postJSON('incident-action', Object.assign({ id: item.id, action }, extra));
+                state.incident.item = data.item;
+                state.incidents = null;
+                toast(done);
+            } catch (error) {
+                toast(error.body && error.body.error ? error.body.error : 'Gagal menyimpan. Periksa koneksi.', 'warning');
+            }
+            render();
+        };
+        const note = h('textarea', { rows: 3, maxlength: 1000, placeholder: 'Tulis catatan tindakan di lapangan' });
+        const noteBtn = h('button', { class: 'btn', type: 'button' }, 'Simpan catatan');
+        noteBtn.addEventListener('click', () => {
+            if (!note.value.trim()) return toast('Catatan tidak boleh kosong.', 'watch');
+            run(noteBtn, 'note', { note: note.value }, 'Catatan tersimpan.');
+        });
+        const parts = [h('b', null, 'Tindak lanjuti kejadian')];
+        if (entry.canManage) {
+            const row = h('div', { class: 'incident-buttons' });
+            if (!item.acknowledged_at) {
+                const ack = h('button', { class: 'btn', type: 'button' }, 'Akui kejadian');
+                ack.addEventListener('click', () => run(ack, 'acknowledge', {}, 'Kejadian diakui.'));
+                row.appendChild(ack);
+            }
+            if (item.severity !== 'warning') {
+                const next = item.severity === 'watch' ? 'alert' : 'warning';
+                const esc = h('button', { class: 'btn btn-ghost', type: 'button' }, 'Eskalasi ke ' + LEVEL_LABEL[next]);
+                esc.addEventListener('click', () => {
+                    if (confirm('Naikkan tingkat kejadian ini menjadi ' + LEVEL_LABEL[next] + '?')) run(esc, 'escalate', {}, 'Tingkat dinaikkan menjadi ' + LEVEL_LABEL[next] + '.');
+                });
+                row.appendChild(esc);
+            }
+            parts.push(row);
+            if (entry.assignees && entry.assignees.length) {
+                const select = h('select', { 'aria-label': 'Penanggung jawab' },
+                    h('option', { value: '' }, 'Pilih penanggung jawab…'),
+                    entry.assignees.map((u) => h('option', { value: String(u.id) }, u.name + ' · ' + u.role)));
+                if (item.assignee_id) select.value = String(item.assignee_id);
+                const assign = h('button', { class: 'btn btn-ghost', type: 'button' }, 'Tetapkan');
+                assign.addEventListener('click', () => {
+                    if (!select.value) return toast('Pilih petugas penanggung jawab.', 'watch');
+                    run(assign, 'assign', { assignee_id: Number(select.value) }, 'Penanggung jawab ditetapkan.');
+                });
+                parts.push(h('div', { class: 'incident-assign' }, select, assign));
+            }
+        }
+        parts.push(note, noteBtn);
+        if (entry.canManage) {
+            const reason = h('input', { type: 'text', maxlength: 1000, placeholder: 'Alasan penutupan' });
+            const close = h('button', { class: 'btn btn-danger', type: 'button' }, 'Tutup kejadian');
+            close.addEventListener('click', () => {
+                if (!reason.value.trim()) return toast('Alasan penutupan wajib diisi.', 'watch');
+                if (confirm('Tutup kejadian ini? Kejadian yang ditutup tidak dapat diubah lagi.')) run(close, 'close', { reason: reason.value }, 'Kejadian ditutup.');
+            });
+            parts.push(h('div', { class: 'incident-close' }, reason, close));
+        }
+        return h('section', { class: 'card report-form incident-form' }, parts);
     }
 
     // ------------------------------------------------------------ laporan lapangan
@@ -1817,6 +1966,23 @@
 
     // ------------------------------------------------------------ akun
 
+    // Halaman status publik (tanpa login) untuk dibagikan ke warga, mis. lewat WhatsApp.
+    async function sharePublicStatus() {
+        const url = new URL(state.catalog.links.public_status, location.origin).href;
+        const text = 'Status Early Warning System (cuaca, sungai, pasang surut) terkini:';
+        try {
+            if (navigator.share) return await navigator.share({ title: 'Status EWS', text, url });
+        } catch (error) {
+            if (error && error.name === 'AbortError') return;
+        }
+        try {
+            await navigator.clipboard.writeText(url);
+            toast('Tautan status publik disalin.');
+        } catch (error) {
+            window.open(url, '_blank', 'noopener');
+        }
+    }
+
     function renderAccount() {
         setTab('account');
         setTop('Akun', 'Pengaturan aplikasi', null);
@@ -1868,6 +2034,7 @@
             h('h2', { class: 'section-title' }, 'Akun'),
             h('a', { class: 'btn btn-ghost', href: state.catalog.links.security }, 'Keamanan akun & sesi perangkat'),
             h('a', { class: 'btn btn-ghost', href: state.catalog.links.web }, 'Buka versi web lengkap'),
+            state.catalog.links.public_status ? h('button', { class: 'btn btn-ghost', type: 'button', onclick: sharePublicStatus }, 'Bagikan status EWS publik') : null,
             state.updateReady
                 ? h('button', { class: 'btn', type: 'button', onclick: applyUpdate }, 'Perbarui ke versi terbaru')
                 : h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => load('check') }, 'Periksa pembaruan aplikasi'),

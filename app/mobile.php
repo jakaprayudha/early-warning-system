@@ -300,6 +300,114 @@ function handle_mobile_field_api(array $user, string $action): never
     mobile_json(404, ['error' => 'not_found']);
 }
 
+// Kejadian aktif (alert_events, app/auth.php) untuk aplikasi: daftar, detail + riwayat, dan tindakan
+// yang sama dengan halaman Kejadian aktif di web. Akun titik (petugas lapangan) hanya melihat kejadian
+// yang ditugaskan kepadanya dan hanya dapat menambah catatan (aturan di handle_alert_event).
+function mobile_incident_can_manage(array $user): bool
+{
+    return in_array($user['role'], ['system_admin', 'operator'], true) && !user_is_point_restricted($user);
+}
+
+function mobile_incident_json(array $event, bool $withTimeline = false): array
+{
+    $hazards = alert_hazards();
+    $at = static fn($ts): ?string => $ts === null || $ts === '' ? null : date(DATE_ATOM, (int) $ts);
+    $item = [
+        'id' => (int) $event['id'],
+        'hazard' => (string) $event['hazard_type'],
+        'hazard_label' => $hazards[$event['hazard_type']] ?? (string) $event['hazard_type'],
+        'severity' => (string) $event['severity'],
+        'location' => (string) $event['location_name'],
+        'region' => (string) ($event['region_name'] ?? ''),
+        'trigger' => trim((string) $event['trigger_indicator']),
+        'value' => trim((string) $event['trigger_value']),
+        'threshold' => trim((string) ($event['threshold_value'] ?? '')),
+        'source' => trim((string) ($event['source_label'] ?? '')),
+        'status' => (string) $event['handling_status'],
+        'started_at' => $at($event['started_at']),
+        'acknowledged_at' => $at($event['acknowledged_at'] ?? null),
+        'acknowledged_by' => $event['acknowledger_name'] ?? null,
+        'assignee_id' => $event['assigned_to'] === null ? null : (int) $event['assigned_to'],
+        'assignee' => $event['assignee_name'] ?? null,
+        'closed_at' => $at($event['closed_at'] ?? null),
+        'close_reason' => $event['close_reason'] ?? null,
+    ];
+    if ($withTimeline) {
+        $item['timeline'] = array_map(static fn(array $log): array => [
+            'action' => (string) $log['action'],
+            'label' => alert_action_label((string) $log['action']),
+            'details' => (string) ($log['details'] ?? ''),
+            'actor' => $log['actor_name'] ?? 'Sistem',
+            'at' => $at($log['created_at']),
+        ], alert_event_timeline((int) $event['id']));
+    }
+
+    return $item;
+}
+
+// Kejadian yang boleh dilihat pengguna ini di aplikasi (null bila tidak).
+function mobile_incident_find(array $user, int $id): ?array
+{
+    $event = $id > 0 ? alert_event_by_id($id) : null;
+    if ($event === null || !user_has_region_access($user, (int) $event['region_id'])) {
+        return null;
+    }
+    if (!mobile_incident_can_manage($user) && (int) $event['assigned_to'] !== (int) $user['id']) {
+        return null;
+    }
+
+    return $event;
+}
+
+function handle_mobile_incident_api(array $user, string $action): never
+{
+    $manage = mobile_incident_can_manage($user);
+    try {
+        if ($action === 'incidents') {
+            $events = list_alert_events($user, [], true);
+            if (!$manage) {
+                $events = array_values(array_filter($events, static fn(array $e): bool => (int) $e['assigned_to'] === (int) $user['id']));
+            }
+            mobile_json(200, ['items' => array_map(static fn(array $e): array => mobile_incident_json($e), $events), 'can_manage' => $manage]);
+        }
+        if ($action === 'incident') {
+            $event = mobile_incident_find($user, (int) ($_GET['id'] ?? 0));
+            if ($event === null) {
+                mobile_json(404, ['error' => 'not_found']);
+            }
+            $assignees = $manage ? array_map(static fn(array $u): array => ['id' => (int) $u['id'], 'name' => (string) $u['name'], 'role' => role_labels()[$u['role']] ?? (string) $u['role']], alert_event_assignees((int) $event['region_id'])) : [];
+            mobile_json(200, ['item' => mobile_incident_json($event, true), 'can_manage' => $manage, 'assignees' => $assignees]);
+        }
+        if ($action === 'incident-action') {
+            $data = mobile_require_app_post();
+            $id = (int) ($data['id'] ?? 0);
+            if (mobile_incident_find($user, $id) === null) {
+                mobile_json(404, ['error' => 'Kejadian tidak ditemukan atau di luar cakupan akses.']);
+            }
+            $kind = (string) ($data['action'] ?? '');
+            $note = trim((string) ($data['note'] ?? ''));
+            $reason = trim((string) ($data['reason'] ?? ''));
+            foreach (['note' => $note, 'reason' => $reason] as $label => $text) {
+                if (mb_strlen($text) > 1000) {
+                    throw new InvalidArgumentException(($label === 'note' ? 'Catatan' : 'Alasan') . ' maksimal 1000 karakter.');
+                }
+            }
+            handle_alert_event($id, (int) $user['id'], $kind, [
+                'assignee_id' => (int) ($data['assignee_id'] ?? 0),
+                'reason' => $reason,
+                'note' => $note,
+            ]);
+            mobile_json(200, ['item' => mobile_incident_json((array) alert_event_by_id($id), true)]);
+        }
+    } catch (InvalidArgumentException $error) {
+        mobile_json(422, ['error' => $error->getMessage()]);
+    } catch (PDOException $error) {
+        error_log('[MOBILE INCIDENT] ' . $error->getMessage());
+        mobile_json(503, ['error' => 'incident_unavailable']);
+    }
+    mobile_json(404, ['error' => 'not_found']);
+}
+
 function handle_mobile_api(?array $user): never
 {
     if ($user === null) {
@@ -337,6 +445,9 @@ function handle_mobile_api(?array $user): never
     if (str_starts_with($action, 'report') || str_starts_with($action, 'sop')) {
         handle_mobile_field_api($user, $action);
     }
+    if (str_starts_with($action, 'incident')) {
+        handle_mobile_incident_api($user, $action);
+    }
     if ($action !== 'catalog') {
         mobile_json(404, ['error' => 'not_found']);
     }
@@ -362,6 +473,7 @@ function handle_mobile_api(?array $user): never
             'security' => '/?page=dashboard&section=security',
             'privacy' => '/?page=privacy&from=app',
             'delete_account' => '/?page=delete-account&from=app',
+            'public_status' => public_status_enabled() ? '/?page=status' : null,
         ],
         'types' => mobile_catalog($user),
         'generated_at' => (new DateTimeImmutable('now', new DateTimeZone('Asia/Jakarta')))->format(DATE_ATOM),

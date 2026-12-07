@@ -947,6 +947,57 @@ function email_alert_message(string $kind, array $c): array
     ];
 }
 
+// Stasiun yang diprediksi mencapai Waspada atau lebih dalam 24 jam ke depan, untuk ringkasan harian.
+// Hanya membaca cache prediksi (diperbarui cron bin/forecast-ews.php tiap jam) agar pengiriman ringkasan
+// tidak menunggu perhitungan model; jenis EWS yang tidak ada di ringkasan dilewati.
+const EMAIL_DIGEST_FORECAST_MAX_AGE = 3 * 3600;
+
+function email_alert_digest_forecast(array $hazards, int $now): array
+{
+    $rows = [];
+    try {
+        push_require_access_modules();
+        require_once __DIR__ . '/forecast_alerts.php';
+        $admin = db()->query("SELECT id, name, email, role, status FROM users WHERE role = 'system_admin' AND status = 'active' ORDER BY id LIMIT 1")->fetch();
+        if ($admin === false) {
+            return [];
+        }
+        foreach (forecast_meta() as $type => $meta) {
+            $hazard = forecast_alert_hazard_key($type);
+            if (!in_array($hazard, $hazards, true)) {
+                continue;
+            }
+            foreach (ews_stations_for($admin, $type) as $station) {
+                $cached = forecast_cached($type, (string) $station['code'], EMAIL_DIGEST_FORECAST_MAX_AGE);
+                $level = (string) ($cached['summary']['level'] ?? 'normal');
+                if ($cached === null || forecast_rank($level) < forecast_rank('watch')) {
+                    continue;
+                }
+                $peak = (array) ($cached['summary']['peak'] ?? []);
+                $first = (array) ($cached['summary']['first'] ?? []);
+                // Satuan mengikuti bagian ringkasan lainnya (pasang surut: prediksi dalam m, ringkasan dalam cm).
+                $scale = $meta['unit'] === 'm' && (email_alert_hazards()[$hazard]['unit'] ?? '') === 'cm' ? 100 : 1;
+                $rows[] = [
+                    'hazard' => $hazard,
+                    'name' => (string) $station['name'],
+                    'level' => $level,
+                    'unit' => $scale === 100 ? 'cm' : (string) $meta['unit'],
+                    'decimals' => $scale === 100 ? 1 : (int) $meta['decimals'],
+                    'peak_v' => isset($peak['v']) ? (float) $peak['v'] * $scale : null,
+                    'peak_t' => isset($peak['t']) ? (int) strtotime((string) $peak['t']) : null,
+                    'first_t' => isset($first['watch']) ? (int) strtotime((string) $first['watch']) : null,
+                ];
+            }
+        }
+    } catch (Throwable $error) {
+        error_log('[DIGEST FORECAST] ' . $error->getMessage());
+        return [];
+    }
+    usort($rows, static fn(array $a, array $b): int => forecast_rank($b['level']) <=> forecast_rank($a['level']) ?: ($a['first_t'] ?? PHP_INT_MAX) <=> ($b['first_t'] ?? PHP_INT_MAX));
+
+    return $rows;
+}
+
 function email_alert_digest_message(array $config, int $now): array
 {
     $levels = email_alert_levels();
@@ -996,6 +1047,36 @@ function email_alert_digest_message(array $config, int $now): array
             . '<tr style="background:#f5f8f7"><th align="left" style="padding:8px 10px;font-size:11px;color:#6b7b80">Lokasi</th><th align="left" style="padding:8px 10px;font-size:11px;color:#6b7b80">Sekarang</th><th align="left" style="padding:8px 10px;font-size:11px;color:#6b7b80">Tertinggi 24 jam</th><th align="left" style="padding:8px 10px;font-size:11px;color:#6b7b80">Sensor</th></tr>'
             . $rows . '</table>';
     }
+    // Prediksi hari ini: stasiun yang diperkirakan mencapai Waspada atau lebih dalam 24 jam ke depan.
+    $forecast = email_alert_digest_forecast(array_keys($data), $now);
+    $hazardLabels = array_map(static fn(array $h): string => $h['label'], email_alert_hazards());
+    $fcText = [];
+    $fcWa = [];
+    $fcRows = '';
+    foreach ($forecast as $row) {
+        $level = $levels[$row['level']] ?? $levels['watch'];
+        $peak = $row['peak_v'] === null ? '—' : email_alert_number(round($row['peak_v'], $row['decimals'])) . ' ' . $row['unit'];
+        $peakAt = $row['peak_t'] === null ? '' : forecast_alert_clock($row['peak_t'], $now);
+        $firstAt = $row['first_t'] === null ? '' : forecast_alert_clock($row['first_t'], $now);
+        $fcText[] = sprintf('  - %s (%s): %s, puncak %s%s%s', $row['name'], $hazardLabels[$row['hazard']] ?? $row['hazard'], $level['label'], $peak, $peakAt === '' ? '' : ' ' . $peakAt, $firstAt === '' ? '' : ', Waspada mulai ' . $firstAt);
+        $fcWa[] = email_alert_level_emoji($row['level']) . ' ' . $row['name'] . ': ' . $level['label'] . ' · puncak ' . $peak . ($peakAt === '' ? '' : ' ' . $peakAt) . ($firstAt === '' ? '' : ' · mulai ' . $firstAt);
+        $fcRows .= '<tr>'
+            . '<td style="padding:9px 10px;border-top:1px solid #edf1ef;font-size:13px;color:#17352d">' . email_alert_e($row['name']) . '<br><span style="font-size:11px;color:#6b7b80">' . email_alert_e($hazardLabels[$row['hazard']] ?? '') . '</span></td>'
+            . '<td style="padding:9px 10px;border-top:1px solid #edf1ef"><span style="display:inline-block;padding:2px 8px;border-radius:999px;background:' . $level['soft'] . ';color:' . $level['color'] . ';font-weight:700;font-size:12px">' . email_alert_e($level['label']) . '</span></td>'
+            . '<td style="padding:9px 10px;border-top:1px solid #edf1ef;font-size:13px;white-space:nowrap">' . email_alert_e($peak) . '<br><span style="font-size:11px;color:#6b7b80">' . email_alert_e($peakAt) . '</span></td>'
+            . '<td style="padding:9px 10px;border-top:1px solid #edf1ef;font-size:12px;color:#17352d">' . email_alert_e($firstAt === '' ? '—' : $firstAt) . '</td>'
+            . '</tr>';
+    }
+    $fcLead = $forecast === [] ? 'Tidak ada stasiun yang diprediksi mencapai Waspada dalam 24 jam ke depan.' : count($forecast) . ' stasiun diprediksi mencapai Waspada atau lebih dalam 24 jam ke depan.';
+    array_push($text, 'PREDIKSI 24 JAM KE DEPAN', '  ' . $fcLead, ...array_merge($fcText, ['']));
+    $sections = '<h3 style="margin:22px 0 8px;font-size:14px;color:#17352d">Prediksi 24 jam ke depan</h3>'
+        . '<p style="margin:0 0 8px;font-size:13px;color:#4c5f63">' . email_alert_e($fcLead) . '</p>'
+        . ($fcRows === '' ? '' : '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;border:1px solid #e3ebe8;border-radius:8px">'
+            . '<tr style="background:#f5f8f7"><th align="left" style="padding:8px 10px;font-size:11px;color:#6b7b80">Stasiun</th><th align="left" style="padding:8px 10px;font-size:11px;color:#6b7b80">Prediksi</th><th align="left" style="padding:8px 10px;font-size:11px;color:#6b7b80">Puncak</th><th align="left" style="padding:8px 10px;font-size:11px;color:#6b7b80">Waspada mulai</th></tr>'
+            . $fcRows . '</table><p style="margin:6px 0 0;font-size:11px;color:#8a979d">Prediksi bersifat perkiraan model; tetap pantau data terukur.</p>')
+        . $sections;
+    $fcWaBlock = "\n\n🔮 *Prediksi 24 jam ke depan*\n" . ($fcWa === [] ? $fcLead : implode("\n", $fcWa));
+
     $lead = $alerts === 0 ? 'Tidak ada lokasi yang melewati ambang dalam 24 jam terakhir.' : $alerts . ' lokasi sempat melewati ambang dalam 24 jam terakhir.';
     if ($offline > 0) {
         $lead .= ' ' . $offline . ' sensor sedang tidak mengirim data.';
@@ -1004,7 +1085,7 @@ function email_alert_digest_message(array $config, int $now): array
     $base = email_alert_base_url();
     $html = email_alert_html($alerts > 0 ? 'watch' : 'normal', 'Ringkasan harian EWS', $lead, [], $base === null ? null : $base . '/?page=dashboard', 'Buka dashboard', 'Ringkasan dikirim setiap hari pukul ' . $config['digest_time'] . ' WIB kepada penerima notifikasi EWS.', $sections);
 
-    $waText = '📋 *Ringkasan harian EWS*' . "\n" . $date . "\n\n" . $lead . "\n" . implode("\n", $wa)
+    $waText = '📋 *Ringkasan harian EWS*' . "\n" . $date . "\n\n" . $lead . "\n" . implode("\n", $wa) . $fcWaBlock
         . ($base === null ? '' : "\n\nDashboard: " . $base . '/?page=dashboard') . "\n\n_Pesan otomatis Early Warning System_";
 
     return ['subject' => '[EWS] Ringkasan harian — ' . $date, 'text' => implode("\n", $text) . "\nPesan otomatis Early Warning System.\n", 'html' => $html, 'wa' => $waText];

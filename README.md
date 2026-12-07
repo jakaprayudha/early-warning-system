@@ -261,6 +261,7 @@ Halaman detail sensor (`?page=sensor-detail&code=`) menampilkan filter tanggal (
 - Cron tiap jam untuk memperbarui semua stasiun: `5 * * * * php /path/bin/forecast-ews.php` (opsi `--type=weather|river|tide|tornado`). Agar model langsung akurat di server baru, isi riwayat dulu dengan `php bin/sync-ews.php --days=31`.
 - API mobile: `?page=mobile-api&action=forecast&type=…&code=…` (detail satu stasiun) dan `action=forecast-summary` (ringkasan semua stasiun yang boleh dilihat pengguna). Hak akses sama dengan monitoring.
 - Di web: menu **Pemantauan → Prediksi 24 jam** (`?page=dashboard&section=forecast`) berisi ringkasan semua stasiun (jumlah diprediksi Waspada/Siaga/Awas, puncak, jam mulai, model, akurasi) dengan filter per jenis EWS, dan detail per stasiun (`&type=…&code=…`) berisi grafik terukur + prediksi + rentang 90% + garis ambang, tabel per jam, serta model dan akurasinya. Akun titik EWS hanya melihat titiknya sendiri.
+- **Akurasi prediksi** (`?page=dashboard&section=forecast&view=accuracy`, tombol *Akurasi prediksi →* di halaman Prediksi, `app/forecast_accuracy.php`): prediksi di `ews_forecasts` dibandingkan dengan data terukur per jam selama 14 hari terakhir. Per stasiun ditampilkan selisih rata-rata (MAE) untuk jarak waktu 1–3, 4–6, 7–12, dan 13–24 jam, bias (cenderung tinggi atau rendah), perbandingan dengan persistensi (nilai saat prediksi dibuat dianggap tetap; positif berarti model lebih baik), ketepatan level, dan tren selisih harian. Tombol **Grafik** menampilkan data terukur vs prediksi 1–6 jam sebelumnya untuk 72 jam terakhir. Akun titik EWS hanya melihat titiknya sendiri.
 - Di aplikasi mobile: bagian **Prediksi 24 jam** di detail stasiun (grafik terukur + prediksi + rentang, puncak, waktu mencapai level, model, dan akurasi) dan daftar stasiun yang diprediksi mencapai Waspada atau lebih di **Beranda**.
 
 ### Peringatan dini dari prediksi
@@ -269,6 +270,7 @@ Halaman detail sensor (`?page=sensor-detail&code=`) menampilkan filter tanggal (
 - Kanal dan penerima sama dengan notifikasi sensor: email/WA (kelompok penerima dan alamat tambahan per jenis EWS, mengikuti status notifikasi) dan push aplikasi.
 - Anti-spam: tiap kenaikan level prediksi per stasiun hanya dikirim sekali (tabel `forecast_alert_state`, misalnya Waspada lalu Siaga). Level yang sama baru dikirim lagi setelah prediksinya mereda minimal 6 jam.
 - Contoh pesan bisa dipratinjau atau dikirim dari bagian **Pratinjau & kirim contoh**, dengan jenis pesan "Peringatan dini (prediksi)".
+- **Ringkasan harian** (email/WA) kini memuat bagian **Prediksi 24 jam ke depan**: stasiun yang diprediksi mencapai Waspada atau lebih, beserta level, nilai dan jam puncak, serta jam mulai Waspada. Datanya dibaca dari cache prediksi (maks. 3 jam, diperbarui cron `bin/forecast-ews.php`), jadi pengiriman ringkasan tidak menunggu perhitungan model. Hanya jenis EWS yang termasuk ringkasan yang ditampilkan.
 
 ### Pemberitahuan push (walau aplikasi tertutup)
 - Di aplikasi: **Akun → Pemberitahuan peringatan** (aktifkan, izinkan notifikasi). Perangkat didaftarkan ke server (`push_subscriptions`). Ada tombol **Kirim pemberitahuan uji**. Saat keluar (logout), langganan perangkat itu dihapus.
@@ -290,6 +292,16 @@ Halaman detail sensor (`?page=sensor-detail&code=`) menampilkan filter tanggal (
 - Menu web **Master data → SOP & checklist**: daftar langkah per jenis EWS dan level (Waspada/Siaga/Awas). Langkah bisa ditambah, diubah, diurutkan, dinonaktifkan, atau dihapus. Contoh langkah bawaan diisi otomatis saat tabel masih kosong.
 - Di aplikasi: detail stasiun → **Checklist SOP**. Level mengikuti status terukur. Bila stasiun normal tetapi diprediksi naik, checklist dibuka sebagai *persiapan (prediksi)*. Setiap centang membuat atau melanjutkan satu pelaksanaan (`sop_runs`, dipakai ulang hingga 48 jam) dan tercatat di `sop_checks` serta di audit (`sop.checked`/`sop.unchecked`/`sop.closed`). Riwayat pelaksanaan beserta progresnya tampil di halaman SOP web.
 - Migrasi: `20261207_01_field_reports_sop.sql` (`php bin/migrate.php`).
+
+## Kejadian aktif di aplikasi mobile
+- Menu **Peringatan** di aplikasi menampilkan **Kejadian aktif** (tabel `alert_events`) di atas daftar level stasiun. Ketuk sebuah kejadian untuk melihat detail dan riwayat tindakannya (`#/incident/ID`).
+- Admin sistem dan operator dapat **mengakui**, **menetapkan penanggung jawab**, **mengeskalasi tingkat**, **menambah catatan**, dan **menutup kejadian** (dengan alasan). Aturannya sama dengan halaman Kejadian aktif di web (`handle_alert_event`), dan semua tindakan tercatat di riwayat kejadian serta di Audit aktivitas.
+- Petugas lapangan dan akun titik EWS hanya melihat kejadian yang ditugaskan kepadanya, dan hanya dapat menambah catatan.
+- API mobile (POST wajib header `X-EWS-App: 1`): `incidents`, `incident&id=`, `incident-action` (`{id, action: acknowledge|assign|escalate|note|close, assignee_id, note, reason}`).
+
+## Halaman status publik
+- `?page=status` (tanpa login; tautan **Status EWS** di landing page) menampilkan level terkini semua stasiun, peta, grafik kecil 24 jam terakhir, dan prediksi dari cache. Tidak memuat data pribadi atau kode alat. Hasilnya di-cache 60 detik. `&embed=1` dapat disematkan sebagai iframe di situs lain, dan `&type=weather|river|tide|tornado` menyaring per jenis EWS. Nonaktifkan dengan `PUBLIC_STATUS_PAGE=0` di `.env`.
+- Di aplikasi: **Akun → Bagikan status EWS publik** membagikan tautannya (menu bagikan ponsel, atau menyalin tautan).
 
 ## Data live dari backend EWS & penyimpanan ke database
 - Isi `EWS_API_TOKEN` di `.env` (lihat `.env.example`). Alamat API bisa diganti lewat `EWS_SENSOR_API_URL`; respons di-cache `EWS_API_CACHE_SECONDS` detik (default 60) di `storage/cache/` agar backend tidak dipanggil berulang.

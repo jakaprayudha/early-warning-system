@@ -1044,3 +1044,30 @@ a.card:active, .btn:active, .segmented a:active, .segmented button:active { tran
 .sop-step:disabled { opacity: .6; }
 .sop-run { margin: 8px 0 0; font-size: 12px; }
 .sop-card .btn { margin-top: 10px; }
+
+/* ---------------------------------------------------------------- kejadian aktif */
+.incident-section { margin-bottom: 6px; }
+.incident-item .alert-body span { display: block; }
+.incident-item .incident-handling { margin-top: 2px; font-weight: 600; }
+.incident-item .incident-handling.is-pending { color: #a84c16; }
+.incident-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.incident-buttons .btn { flex: 1 1 140px; margin: 0; }
+.incident-assign, .incident-close { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; }
+.incident-assign .btn, .incident-close .btn { margin: 0; width: auto; padding-inline: 16px; }
+.incident-form select, .incident-form input[type="text"] {
+    width: 100%;
+    min-width: 0;
+    padding: 11px 12px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: #fff;
+    color: var(--ink);
+    font: inherit;
+}
+.incident-close { margin-top: 6px; padding-top: 12px; border-top: 1px dashed var(--line); }
+.incident-timeline { display: grid; gap: 0; padding: 4px 16px; margin-bottom: 12px; }
+.incident-log { padding: 10px 0 10px 14px; border-left: 2px solid var(--line); position: relative; }
+.incident-log::before { content: ""; position: absolute; left: -6px; top: 15px; width: 10px; height: 10px; border-radius: 50%; background: var(--teal); }
+.incident-log b { display: block; font-size: 14px; }
+.incident-log p { margin: 2px 0; font-size: 13px; }
+.incident-log .muted { font-size: 12px; }

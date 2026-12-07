@@ -2004,3 +2004,20 @@ a.account-copy:hover strong { color: var(--teal-dark); }
 .ps-empty { padding: 30px; border-radius: 10px; background: #fff; text-align: center; color: var(--muted); }
 .ps-note { margin: 22px 0 6px; color: var(--muted); font-size: 12px; }
 .ps-footer { font-size: 12px; color: var(--muted); }
+
+/* ---------------------------------------------------------------- akurasi prediksi */
+.fc-head-links { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
+.acc-table td small { display: block; }
+.acc-table tr.acc-selected td { background: #f1faf7; }
+.acc-skill { display: inline-block; padding: 2px 8px; border-radius: 99px; font-weight: 700; font-size: 12px; }
+.acc-good { background: #e3f6ee; color: #187a55; }
+.acc-even { background: #f1f3f4; color: #536671; }
+.acc-bad { background: #fbe7e5; color: #a8332a; }
+.acc-none { color: #8a979d; }
+.acc-trend { display: block; }
+.acc-trend rect { fill: #7cc9b6; }
+.acc-chart { scroll-margin-top: 80px; }
+.acc-obs { fill: none; stroke: #138a76; stroke-width: 2.4; stroke-linejoin: round; }
+.acc-fc { fill: none; stroke: #6a5acd; stroke-width: 2; stroke-dasharray: 5 4; stroke-linejoin: round; }
+.acc-legend li.acc-l-fc::before { border-top: 2px dashed #6a5acd; }
+.acc-legend li.acc-l-th::before { border-top: 1.4px dashed #e0a13a; }

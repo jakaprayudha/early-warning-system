@@ -86,6 +86,11 @@ function render_forecast_page(array $user): void
     $type = in_array($_GET['type'] ?? '', $types, true) ? (string) $_GET['type'] : null;
     $code = is_string($_GET['code'] ?? null) ? trim($_GET['code']) : '';
 
+    if (($_GET['view'] ?? '') === 'accuracy') {
+        render_forecast_accuracy($user, $types, $type, $code);
+
+        return;
+    }
     if ($type !== null && $code !== '') {
         $station = forecast_station_for($user, $type, $code);
         if ($station === null) {
@@ -131,7 +136,10 @@ function render_forecast_overview(array $results, array $types, ?string $active)
                 <h2>Prediksi EWS <span><?= count($results) ?></span></h2>
                 <p class="section-note">Perkiraan per jam untuk 24 jam ke depan dari riwayat data stasiun, pembacaan realtime alat, dan prakiraan cuaca <?= forecast_google_enabled() ? 'Google Weather' : 'Open-Meteo' ?>. Dihitung ulang tiap jam.</p>
             </div>
-            <a class="export-link" href="/?page=dashboard&amp;section=forecast<?= $active !== null ? '&amp;type=' . e($active) : '' ?>">Muat ulang ↻</a>
+            <div class="fc-head-links">
+                <a class="export-link" href="/?page=dashboard&amp;section=forecast&amp;view=accuracy<?= $active !== null ? '&amp;type=' . e($active) : '' ?>">Akurasi prediksi →</a>
+                <a class="export-link" href="/?page=dashboard&amp;section=forecast<?= $active !== null ? '&amp;type=' . e($active) : '' ?>">Muat ulang ↻</a>
+            </div>
         </div>
 
         <div class="weather-summary">
@@ -186,7 +194,7 @@ function render_forecast_overview(array $results, array $types, ?string $active)
                 </tbody>
             </table>
         </div>
-        <p class="scope-hint">Prediksi adalah perkiraan, bukan peringatan resmi. Ikuti status terukur dan arahan petugas. Level dihitung dari ambang yang sama dengan monitoring. Akurasi = rata-rata selisih prediksi 1–6 jam ke depan dengan data aktual (7 hari terakhir).</p>
+        <p class="scope-hint">Prediksi adalah perkiraan, bukan peringatan resmi. Ikuti status terukur dan arahan petugas. Level dihitung dari ambang yang sama dengan monitoring. Akurasi = rata-rata selisih prediksi 1–6 jam ke depan dengan data aktual (7 hari terakhir); rincian di <a href="/?page=dashboard&amp;section=forecast&amp;view=accuracy">Akurasi prediksi</a>.</p>
     </section>
     <?php
 }

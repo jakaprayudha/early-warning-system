@@ -51,6 +51,7 @@ require dirname(__DIR__) . '/app/legal.php';
 require dirname(__DIR__) . '/app/app_download.php';
 require dirname(__DIR__) . '/app/forecast.php';
 require dirname(__DIR__) . '/app/forecast_views.php';
+require dirname(__DIR__) . '/app/forecast_accuracy.php';
 require dirname(__DIR__) . '/app/forecast_alerts.php';
 require dirname(__DIR__) . '/app/field_reports.php';
 require dirname(__DIR__) . '/app/sop.php';
