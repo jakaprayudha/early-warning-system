@@ -411,7 +411,16 @@ function render_station_field_panel(string $type, array $monitorStation): void
     $csrf = e(csrf_token());
     $forecastHref = '/?page=dashboard&section=forecast&type=' . rawurlencode($type) . '&code=' . rawurlencode($code);
     ?>
+    <?php
+    // Kenaikan di stasiun hulu yang sedang menuju stasiun ini (app/river_links.php).
+    $incoming = $type === 'river' && function_exists('river_links_status_for')
+        ? array_values(array_filter(river_links_status_for($user), static fn(array $s): bool => $s['active'] && $s['down_code'] === $code))
+        : [];
+    ?>
     <section class="station-field" id="lapangan" aria-label="Prediksi, laporan, dan checklist stasiun">
+        <?php foreach ($incoming as $s): ?>
+            <div class="fc-callout fc-callout-risk sf-upstream" role="status"><strong>Kenaikan dari hulu</strong><span><?= e(river_link_sentence($s)) ?></span></div>
+        <?php endforeach; ?>
         <?php if ($message !== null): ?><div class="notice" role="status"><?= e($message) ?></div><?php endif; ?>
         <?php if ($error !== null): ?><div class="admin-error" role="alert"><?= e($error) ?></div><?php endif; ?>
         <div class="station-field-grid">

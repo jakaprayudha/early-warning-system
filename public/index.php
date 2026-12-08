@@ -57,6 +57,8 @@ require dirname(__DIR__) . '/app/field_reports.php';
 require dirname(__DIR__) . '/app/sop.php';
 require dirname(__DIR__) . '/app/field_ops_views.php';
 require dirname(__DIR__) . '/app/public_status.php';
+require dirname(__DIR__) . '/app/river_links.php';
+require dirname(__DIR__) . '/app/ops_center.php';
 
 header('X-Content-Type-Options: nosniff');
 header('X-Frame-Options: DENY');
@@ -103,6 +105,8 @@ $allowedPages = [
     'download-apk',
     'download-app',
     'status',
+    'posko',
+    'sitrep',
     'logout',
 ];
 if (!is_string($page) || !in_array($page, $allowedPages, true)) {
@@ -339,6 +343,21 @@ if ($page === 'ews') {
         redirect_to('/?page=login');
     }
     handle_ews_home($user);
+}
+// Layar posko (command center) dan laporan situasi per kejadian (app/ops_center.php).
+if ($page === 'posko' || $page === 'sitrep') {
+    if ($user === null) {
+        redirect_to('/?page=login');
+    }
+    $allowed = $page === 'posko'
+        ? $user['role'] === 'system_admin' || user_has_permission($user, 'dashboard')
+        : $user['role'] === 'system_admin' || user_has_permission($user, 'handle_alerts') || user_has_permission($user, 'view_reports');
+    if (!$allowed) {
+        http_response_code(403);
+        render_access_denied();
+        exit;
+    }
+    $page === 'posko' ? render_posko_page($user) : render_sitrep_page($user, (int) ($_GET['id'] ?? 0));
 }
 if ($page === 'weather-monitor') {
     if ($user === null) {
@@ -785,6 +804,10 @@ if ($page === 'dashboard'
         flash('error', 'Nama kelompok sudah digunakan atau data masih terkait.');
     }
     redirect_to('/?page=dashboard&section=recipients');
+}
+if ($page === 'dashboard' && ($_GET['section'] ?? '') === 'forecast' && ($_GET['view'] ?? '') === 'upstream'
+    && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    handle_river_links_post($user);
 }
 if ($page === 'dashboard'
     && in_array($_GET['section'] ?? '', ['field-reports', 'sop'], true)

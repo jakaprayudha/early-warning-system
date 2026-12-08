@@ -86,6 +86,11 @@ function render_forecast_page(array $user): void
     $type = in_array($_GET['type'] ?? '', $types, true) ? (string) $_GET['type'] : null;
     $code = is_string($_GET['code'] ?? null) ? trim($_GET['code']) : '';
 
+    if (($_GET['view'] ?? '') === 'upstream') {
+        render_river_links_page($user);
+
+        return;
+    }
     if (($_GET['view'] ?? '') === 'accuracy') {
         render_forecast_accuracy($user, $types, $type, $code);
 
@@ -137,6 +142,7 @@ function render_forecast_overview(array $results, array $types, ?string $active)
                 <p class="section-note">Perkiraan per jam untuk 24 jam ke depan dari riwayat data stasiun, pembacaan realtime alat, dan prakiraan cuaca <?= forecast_google_enabled() ? 'Google Weather' : 'Open-Meteo' ?>. Dihitung ulang tiap jam.</p>
             </div>
             <div class="fc-head-links">
+                <?php if (($viewer = signed_in_user()) !== null && user_can_view_ews($viewer, 'river')): ?><a class="export-link" href="/?page=dashboard&amp;section=forecast&amp;view=upstream">Hulu → hilir →</a><?php endif; ?>
                 <a class="export-link" href="/?page=dashboard&amp;section=forecast&amp;view=accuracy<?= $active !== null ? '&amp;type=' . e($active) : '' ?>">Akurasi prediksi →</a>
                 <a class="export-link" href="/?page=dashboard&amp;section=forecast<?= $active !== null ? '&amp;type=' . e($active) : '' ?>">Muat ulang ↻</a>
             </div>

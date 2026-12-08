@@ -261,6 +261,13 @@ function dashboard_sections(array $user): array
             'icon' => '◎',
             'permission' => 'dashboard',
         ],
+        'posko' => [
+            'label' => 'Layar posko',
+            'group' => 'Pemantauan',
+            'icon' => '▣',
+            'permission' => 'dashboard',
+            'page' => 'posko',
+        ],
         'forecast' => [
             'label' => 'Prediksi 24 jam',
             'group' => 'Pemantauan',
@@ -1066,6 +1073,7 @@ function render_alert_event_card(array $event, array $user, bool $history = fals
                 <span class="severity-pill severity-<?= e($event['severity']) ?>"><?= e($severity) ?></span>
                 <span class="hazard-label"><?= e($hazard) ?></span>
                 <span class="alert-id">EWS-<?= str_pad((string) $event['id'], 5, '0', STR_PAD_LEFT) ?></span>
+                <a class="sitrep-link" href="/?page=sitrep&amp;id=<?= (int) $event['id'] ?>">Laporan situasi ↗</a>
                 <time datetime="<?= e(gmdate('c', (int) $event['started_at'])) ?>"><?= e(date('d M Y · H:i', (int) $event['started_at'])) ?></time>
             </div>
             <h2><?= e($event['location_name']) ?></h2>

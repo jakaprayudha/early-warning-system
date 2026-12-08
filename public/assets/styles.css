@@ -2082,3 +2082,142 @@ a.account-copy:hover strong { color: var(--teal-dark); }
 @media (max-width: 760px) {
     .station-field-grid, .fr-create-form { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ---------------------------------------------------------------- hulu → hilir */
+.upstream-table tr.upstream-active td { background: #fffaf0; }
+.upstream-table td small { display: block; }
+.upstream-table .weather-level { margin-left: 4px; }
+.upstream-strong { background: #e3f6ee; color: #187a55; }
+.upstream-medium { background: #fdf3e0; color: #8a5a0c; }
+.upstream-weak, .upstream-none { background: #f1f3f4; color: #536671; }
+.upstream-delete { margin: 0; }
+.upstream-delete .danger-button { width: auto; margin: 0; padding: 6px 10px; font-size: 11px; }
+.sf-upstream { margin: 0; }
+
+/* ---------------------------------------------------------------- laporan situasi (sitrep) */
+.sitrep-link { margin-left: 8px; font-size: 11px; font-weight: 700; }
+.sitrep-body { background: #eef2f1; color: #17352d; }
+.sitrep-toolbar { position: sticky; top: 0; z-index: 5; display: flex; justify-content: space-between; align-items: center; max-width: 900px; margin: 0 auto; padding: 12px 20px; background: #eef2f1; }
+.sitrep-toolbar .save-button { width: auto; margin: 0; }
+.sitrep { max-width: 900px; margin: 0 auto 40px; padding: 36px 44px; background: #fff; border-radius: 12px; box-shadow: 0 10px 30px rgba(15, 40, 35, .08); }
+.sitrep-head { display: flex; justify-content: space-between; gap: 20px; padding-bottom: 18px; border-bottom: 3px solid #17352d; }
+.sitrep-head h1 { margin: 6px 0 6px; font-size: 24px; line-height: 1.2; }
+.sitrep-head p { margin: 0; color: #536671; font-size: 12px; }
+.sitrep-badges { display: grid; gap: 6px; justify-items: end; align-content: start; }
+.sitrep-sev { padding: 6px 14px; border-radius: 99px; font-weight: 800; font-size: 13px; }
+.sitrep-sev-watch { background: #fdf1dc; color: #9a6510; }
+.sitrep-sev-alert { background: #fde7da; color: #a84c16; }
+.sitrep-sev-warning { background: #fbe1df; color: #a8332a; }
+.sitrep-state { font-size: 11px; color: #536671; font-weight: 700; }
+.sitrep-section { margin-top: 24px; break-inside: avoid-page; }
+.sitrep-section h2 { margin: 0 0 10px; font-size: 15px; text-transform: uppercase; letter-spacing: .06em; color: #0f6f5f; }
+.sitrep-section h2 span { color: #8a999d; font-weight: 600; }
+.sitrep-facts { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 6px 16px; margin: 0; font-size: 13px; }
+.sitrep-facts dt { color: #6b7b80; }
+.sitrep-facts dd { margin: 0; font-weight: 600; }
+.sitrep-note { margin: 8px 0 0; font-size: 13px; }
+.ops-mark { stroke: #6a5acd; stroke-width: 1.4; stroke-dasharray: 3 3; }
+.ops-mark-label { fill: #6a5acd; font-size: 11px; font-weight: 700; }
+.sitrep-timeline { margin: 0; padding: 0; list-style: none; border-left: 2px solid #dfe8e5; }
+.sitrep-timeline li { position: relative; display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 12px; padding: 7px 0 7px 16px; font-size: 13px; break-inside: avoid; }
+.sitrep-timeline li::before { content: ""; position: absolute; left: -6px; top: 12px; width: 10px; height: 10px; border-radius: 50%; background: #20b89a; }
+.sitrep-timeline li.sitrep-tl-report::before { background: #e0a13a; }
+.sitrep-timeline li.sitrep-tl-sop::before { background: #6a5acd; }
+.sitrep-timeline time { color: #6b7b80; font-size: 12px; font-variant-numeric: tabular-nums; }
+.sitrep-timeline p { margin: 2px 0; color: #36494f; }
+.sitrep-timeline small { color: #8a999d; font-size: 11px; }
+.sitrep-reports { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.sitrep-reports figure { margin: 0; border: 1px solid #e3ebe8; border-radius: 10px; overflow: hidden; break-inside: avoid; }
+.sitrep-reports img { display: block; width: 100%; height: 180px; object-fit: cover; }
+.sitrep-reports figcaption { display: grid; gap: 3px; padding: 10px 12px; font-size: 12px; }
+.sitrep-reports figcaption small { color: #8a999d; font-size: 11px; }
+.sitrep-sop { margin-bottom: 10px; font-size: 13px; }
+.sitrep-sop small { display: block; color: #6b7b80; }
+.sitrep-sop ul { margin: 6px 0 0; padding-left: 4px; list-style: none; }
+.sitrep-sign { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; margin-top: 40px; font-size: 13px; text-align: center; break-inside: avoid; }
+.sitrep-sign span { display: block; height: 64px; }
+.sitrep-sign small { display: block; color: #6b7b80; }
+.sitrep-foot { margin: 24px 0 0; color: #8a999d; font-size: 11px; text-align: center; }
+@media print {
+    @page { size: A4; margin: 14mm; }
+    .sitrep-body { background: #fff; }
+    .sitrep-toolbar { display: none; }
+    .sitrep { max-width: none; margin: 0; padding: 0; box-shadow: none; border-radius: 0; }
+    .sitrep-reports img { height: 140px; }
+}
+@media (max-width: 640px) {
+    .sitrep { padding: 22px 18px; }
+    .sitrep-head { flex-direction: column; }
+    .sitrep-facts { grid-template-columns: 1fr; }
+    .sitrep-reports { grid-template-columns: 1fr; }
+}
+
+/* ---------------------------------------------------------------- layar posko */
+.posko-body { margin: 0; background: #07131f; color: #e6eef2; }
+.posko { display: grid; gap: 14px; min-height: 100vh; padding: 16px 20px; box-sizing: border-box; grid-template-rows: auto auto 1fr; }
+.posko-head { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 16px; }
+.posko-brand { display: flex; align-items: center; gap: 12px; }
+.posko-brand strong { display: block; font-size: 18px; }
+.posko-brand small, .posko-clock small { color: #8fa7b3; font-size: 12px; }
+.posko-clock { text-align: center; }
+.posko-clock strong { display: block; font-size: 38px; font-weight: 800; letter-spacing: .02em; font-variant-numeric: tabular-nums; }
+.posko-actions { display: flex; gap: 10px; justify-content: flex-end; }
+.posko-actions a, .posko-actions button { padding: 8px 14px; border: 1px solid #23394a; border-radius: 8px; background: #0f2233; color: #b9cdd6; font: inherit; font-size: 12px; cursor: pointer; text-decoration: none; }
+.posko-kpis { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 10px; }
+.posko-kpi { padding: 12px 14px; border-radius: 12px; background: #0f2233; border: 1px solid #1b3346; }
+.posko-kpi span { display: block; color: #8fa7b3; font-size: 12px; }
+.posko-kpi strong { display: block; margin-top: 4px; font-size: 34px; line-height: 1; }
+.posko-kpi.k-warning strong { color: #ff6b5e; }
+.posko-kpi.k-alert strong { color: #ff9a4d; }
+.posko-kpi.k-watch strong { color: #ffc94d; }
+.posko-kpi.k-normal strong { color: #4fd1a5; }
+.posko-kpi.k-offline strong { color: #9aa6ad; }
+.posko-kpi.k-rise strong, .posko-kpi.k-event strong, .posko-kpi.k-report strong { color: #fff; }
+.posko-grid { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 14px; min-height: 0; }
+.posko-map-wrap { display: grid; grid-template-rows: minmax(320px, 1fr) auto; gap: 12px; min-height: 0; }
+.posko-map { height: 100%; min-height: 320px; margin: 0; border-color: #1b3346; }
+.posko-stations { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; }
+.posko-st { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; padding: 10px 12px; border-radius: 10px; background: #0f2233; border: 1px solid #1b3346; border-left-width: 4px; }
+.posko-st strong { display: block; font-size: 13px; line-height: 1.25; }
+.posko-st small { color: #8fa7b3; font-size: 11px; }
+.posko-st-val { text-align: right; }
+.posko-st-val b { font-size: 18px; }
+.posko-st .ps-spark { grid-column: 1 / -1; width: 100%; height: 28px; }
+.posko-st.ps-card-normal { border-left-color: #2fa87a; }
+.posko-st.ps-card-watch { border-left-color: #e0a13a; }
+.posko-st.ps-card-alert { border-left-color: #e07a3a; }
+.posko-st.ps-card-warning { border-left-color: #d1493f; background: #2a1416; }
+.posko-st.ps-card-offline { border-left-color: #5b6770; opacity: .75; }
+.posko-st.ps-flash { outline: 2px solid #4fd1a5; }
+.posko-lv { justify-self: start; padding: 2px 8px; border-radius: 99px; font-size: 11px; font-weight: 800; background: #1d3a2f; color: #4fd1a5; }
+.posko-lv-watch { background: #3a2f12; color: #ffc94d; }
+.posko-lv-alert { background: #3d2412; color: #ff9a4d; }
+.posko-lv-warning { background: #401a18; color: #ff6b5e; }
+.posko-lv-offline { background: #263139; color: #9aa6ad; }
+.posko-fc { justify-self: end; color: #ffc94d; font-size: 11px; font-weight: 700; }
+.posko-side { display: grid; gap: 12px; align-content: start; min-height: 0; overflow: auto; }
+.posko-panel { padding: 14px 16px; border-radius: 12px; background: #0f2233; border: 1px solid #1b3346; }
+.posko-panel h2 { margin: 0 0 10px; font-size: 14px; color: #b9cdd6; text-transform: uppercase; letter-spacing: .06em; }
+.posko-panel h2 span { color: #fff; }
+.posko-empty { margin: 0; color: #8fa7b3; font-size: 13px; }
+.posko-event, .posko-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: start; padding: 8px 0; border-top: 1px solid #1b3346; color: inherit; text-decoration: none; }
+.posko-event strong, .posko-row strong { display: block; font-size: 13px; }
+.posko-event small, .posko-row small { color: #8fa7b3; font-size: 11px; }
+.posko-unack { color: #ff9a4d; }
+.posko-upstream { border-color: #6b4d12; background: #241c0b; }
+.posko-upstream p { margin: 0 0 6px; font-size: 13px; color: #ffe2a6; }
+.posko-report { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 10px; padding: 8px 0; border-top: 1px solid #1b3346; }
+.posko-report img { width: 56px; height: 56px; border-radius: 8px; object-fit: cover; }
+.posko-report:not(:has(img)) { grid-template-columns: 1fr; }
+.posko-report strong { font-size: 13px; }
+.posko-report p { margin: 2px 0; font-size: 12px; color: #c9d7de; }
+.posko-report small { color: #8fa7b3; font-size: 11px; }
+@media (max-width: 1200px) {
+    .posko-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .posko-grid { grid-template-columns: minmax(0, 1fr); }
+    .posko-head { grid-template-columns: 1fr; text-align: center; }
+    .posko-brand, .posko-actions { justify-content: center; }
+}
+.sitrep-timeline small { display: block; }
+.sitrep-toolbar button { padding: 9px 16px; border: 0; border-radius: 8px; background: #138a76; color: #fff; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.posko-st .posko-lv { align-self: start; }

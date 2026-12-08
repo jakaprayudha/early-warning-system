@@ -300,6 +300,19 @@ Halaman detail sensor (`?page=sensor-detail&code=`) menampilkan filter tanggal (
 - **Ringkasan** dashboard menampilkan kartu **Diprediksi naik (24 jam)** dan **Laporan lapangan baru**. Menu samping menampilkan angka penanda untuk kejadian yang belum diakui (atau yang ditugaskan kepada petugas) dan laporan baru.
 - Akun titik EWS (petugas lapangan/perangkat desa) kini bisa **ditugaskan menangani kejadian** di wilayah titik-titiknya. Kejadian yang ditugaskan tampil di menu **Kejadian aktif** (web) dan di aplikasi. Akun itu hanya bisa menambah catatan.
 
+## Laporan situasi (sitrep) per kejadian
+- Tautan **Laporan situasi ↗** di setiap kartu kejadian (Kejadian aktif & Riwayat), atau `?page=sitrep&id=ID` (`app/ops_center.php`). Isinya: ringkasan (mulai, durasi, waktu diakui, penanggung jawab, pemicu, puncak terukur, penutupan), grafik sensor stasiun kejadian (12 jam sebelum hingga 3 jam setelah ditutup, maks. 7 hari) dengan penanda mulai/ditutup, prediksi dan kondisi hulu (bila masih berlangsung), **kronologi gabungan** (tindakan kejadian, laporan lapangan & tindak lanjutnya, centang SOP), foto laporan lapangan, pelaksanaan SOP, dan kolom tanda tangan.
+- Tombol **Cetak / simpan PDF** memakai cetak browser (tata letak A4). Hak akses sama dengan kejadiannya. Akun titik EWS hanya bisa membuka kejadian yang ditugaskan kepadanya.
+
+## Layar posko (command center)
+- Menu **Pemantauan → Layar posko** (`?page=posko`): tampilan gelap untuk TV atau monitor posko. Isinya jam besar, jumlah stasiun per level, diprediksi naik, kejadian aktif, laporan baru, peta semua stasiun, kartu setiap stasiun (nilai, level, prediksi naik, grafik kecil), daftar kejadian (klik untuk membuka sitrep), kenaikan hulu → hilir, stasiun yang diprediksi naik, dan laporan lapangan terbaru.
+- Data diperbarui otomatis tiap 60 detik tanpa memuat ulang halaman (`public/assets/ops.js`), jadi mode **Layar penuh** tetap aktif. Cakupannya mengikuti akses akun yang login. Untuk TV posko, sebaiknya pakai akun khusus.
+
+## Peringatan hulu → hilir (sungai)
+- Menu **Prediksi 24 jam → Hulu → hilir** (`&view=upstream`, `app/river_links.php`). Admin atau pengelola master data mencatat pasangan **stasiun hulu → stasiun hilir**, atau hilir berupa **tempat tanpa alat** dengan jeda manual (jam). Migrasi: `20261208_01_river_links.sql` (`php bin/migrate.php`).
+- Jeda rambat dipelajari dari korelasi silang perubahan tinggi muka air per jam (lag 0–12 jam, riwayat 30 hari, cache 6 jam). Kemiringan regresinya memperkirakan besarnya kenaikan di hilir. Jeda dari data hanya dipakai bila keterkaitannya minimal sedang (r ≥ 0,3). Jika lebih lemah, isi jeda manual.
+- Bila hulu **naik cepat** (kenaikan 3 jam > 2× variasi normalnya, minimal 2 cm) atau sudah Waspada, sistem menampilkan perkiraan jam tiba dan kenaikan di hilir. Perkiraan ini tampil di halaman Hulu → hilir, di layar posko, di sitrep, dan sebagai peringatan "Kenaikan dari hulu" di halaman monitoring stasiun hilir.
+
 ## Kejadian aktif di aplikasi mobile
 - Menu **Peringatan** di aplikasi menampilkan **Kejadian aktif** (tabel `alert_events`) di atas daftar level stasiun. Ketuk sebuah kejadian untuk melihat detail dan riwayat tindakannya (`#/incident/ID`).
 - Admin sistem dan operator dapat **mengakui**, **menetapkan penanggung jawab**, **mengeskalasi tingkat**, **menambah catatan**, dan **menutup kejadian** (dengan alasan). Aturannya sama dengan halaman Kejadian aktif di web (`handle_alert_event`), dan semua tindakan tercatat di riwayat kejadian serta di Audit aktivitas.
