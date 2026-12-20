@@ -398,6 +398,9 @@ function render_landing_page(?array $user): void
                         <?php if (!$signedIn): ?>
                             <a class="lp-btn lp-btn-ghost" href="/?page=signup">Daftar akun</a>
                         <?php endif; ?>
+                        <?php if (products_enabled()): ?>
+                            <a class="lp-btn lp-btn-ghost" href="/?page=products" target="_blank" rel="noopener"><?= landing_icon('layers') ?> Produk EWS</a>
+                        <?php endif; ?>
                     </div>
                 </div>
             </div>

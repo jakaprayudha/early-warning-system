@@ -304,6 +304,11 @@ Halaman detail sensor (`?page=sensor-detail&code=`) menampilkan filter tanggal (
 - Tautan **Laporan situasi ↗** di setiap kartu kejadian (Kejadian aktif & Riwayat), atau `?page=sitrep&id=ID` (`app/ops_center.php`). Isinya: ringkasan (mulai, durasi, waktu diakui, penanggung jawab, pemicu, puncak terukur, penutupan), grafik sensor stasiun kejadian (12 jam sebelum hingga 3 jam setelah ditutup, maks. 7 hari) dengan penanda mulai/ditutup, prediksi dan kondisi hulu (bila masih berlangsung), **kronologi gabungan** (tindakan kejadian, laporan lapangan & tindak lanjutnya, centang SOP), foto laporan lapangan, pelaksanaan SOP, dan kolom tanda tangan.
 - Tombol **Cetak / simpan PDF** memakai cetak browser (tata letak A4). Hak akses sama dengan kejadiannya. Akun titik EWS hanya bisa membuka kejadian yang ditugaskan kepadanya.
 
+## Halaman produk EWS
+- `?page=products` menampilkan empat produk EWS; `&item=cuaca|tornado|pasang-surut|sungai` menampilkan detail komponennya. Tombol **Produk EWS** muncul di banner "Siap memantau wilayah Anda?".
+- Mati secara bawaan. Nyalakan dengan `PRODUCTS_PAGE=on` di `.env`. `PRODUCTS_PRICE_LABEL` (mis. `Rp40 juta – Rp200 juta`) dan `PRODUCTS_CONTACT_URL` opsional.
+- Isi katalog ada di `app/products_data.php`.
+
 ## Layar posko (command center)
 - Menu **Pemantauan → Layar posko** (`?page=posko`): tampilan gelap untuk TV atau monitor posko. Isinya jam besar, jumlah stasiun per level, diprediksi naik, kejadian aktif, laporan baru, peta semua stasiun, kartu setiap stasiun (nilai, level, prediksi naik, grafik kecil), daftar kejadian (klik untuk membuka sitrep), kenaikan hulu → hilir, stasiun yang diprediksi naik, dan laporan lapangan terbaru.
 - Data diperbarui otomatis tiap 60 detik tanpa memuat ulang halaman (`public/assets/ops.js`), jadi mode **Layar penuh** tetap aktif. Cakupannya mengikuti akses akun yang login. Untuk TV posko, sebaiknya pakai akun khusus.

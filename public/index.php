@@ -46,6 +46,8 @@ require dirname(__DIR__) . '/app/ews_access.php';
 require dirname(__DIR__) . '/app/field_access.php';
 require dirname(__DIR__) . '/app/views.php';
 require dirname(__DIR__) . '/app/landing_views.php';
+require dirname(__DIR__) . '/app/products_data.php';
+require dirname(__DIR__) . '/app/products_views.php';
 require dirname(__DIR__) . '/app/mobile.php';
 require dirname(__DIR__) . '/app/legal.php';
 require dirname(__DIR__) . '/app/app_download.php';
@@ -71,6 +73,7 @@ header("Content-Security-Policy: default-src 'self'; style-src 'self'; script-sr
 $page = $_GET['page'] ?? 'home';
 $allowedPages = [
     'home',
+    'products',
     'login',
     'signup',
     'forgot-password',
@@ -136,6 +139,14 @@ if ($page === 'download-apk') {
 // Halaman status publik tanpa login (boleh disematkan dengan &embed=1).
 if ($page === 'status') {
     render_public_status_page();
+}
+// Katalog produk EWS untuk calon pembeli (PRODUCTS_PAGE=on).
+if ($page === 'products') {
+    if (!products_enabled()) {
+        redirect_to('/?page=home');
+    }
+    render_products_page(is_string($_GET['item'] ?? null) ? $_GET['item'] : '');
+    exit;
 }
 if ($page === 'download-app') {
     redirect_to('/?page=home#unduh');
