@@ -4,6 +4,9 @@ declare(strict_types=1);
 // Halaman produk EWS untuk calon pembeli: ?page=products (daftar) dan &item=<kunci> (detail).
 // Aktif hanya bila PRODUCTS_PAGE=on di .env, agar situs resmi pelanggan tidak menampilkan penawaran.
 
+// Gambar di public/assets/products/ dihasilkan/diolah AI (penanda C2PA pada berkas asal); ganti catatan ini bila memakai foto asli.
+const PRODUCTS_PHOTO_NOTE = 'Gambar dibuat dengan bantuan AI sebagai ilustrasi. Bentuk alat dan lokasi sebenarnya dapat berbeda.';
+
 function products_enabled(): bool
 {
     return in_array(strtolower((string) env_value('PRODUCTS_PAGE', 'off')), ['1', 'on', 'true'], true);
@@ -12,6 +15,11 @@ function products_enabled(): bool
 function products_price_label(): string
 {
     return (string) env_value('PRODUCTS_PRICE_LABEL', '');
+}
+
+function products_rupiah(int $amount): string
+{
+    return 'Rp' . number_format($amount, 0, ',', '.');
 }
 
 function products_contact_url(): ?string
@@ -67,14 +75,17 @@ function render_products_page(string $itemKey): void
 
     <main id="lp-main">
         <section class="pr-hero">
-            <div class="lp-container">
+            <div class="lp-container<?= $item !== null ? ' pr-hero-grid' : '' ?>">
+                <div>
                 <?php if ($item !== null): ?>
                     <p class="pr-crumb"><a href="/?page=products">Produk EWS</a> / <?= e($item['name']) ?></p>
                     <span class="lp-icon lp-icon-lg lp-icon-<?= e($item['icon']) ?>"><?= landing_icon($item['icon']) ?></span>
                 <?php endif; ?>
                 <h1><?= e($title) ?></h1>
                 <p class="pr-lead"><?= e($summary) ?></p>
-                <?php if ($price !== ''): ?>
+                <?php if ($item !== null): ?>
+                    <p class="pr-price"><span>Mulai dari</span> <strong><?= e(products_rupiah($item['price'])) ?></strong> <small><?= e(products_rupiah($item['price_tax'])) ?> termasuk pajak</small></p>
+                <?php elseif ($price !== ''): ?>
                     <p class="pr-price"><span>Harga</span> <strong><?= e($price) ?></strong> <small>tergantung jumlah titik dan kebutuhan</small></p>
                 <?php endif; ?>
                 <div class="lp-actions">
@@ -87,6 +98,10 @@ function render_products_page(string $itemKey): void
                         <a class="lp-btn lp-btn-ghost" href="/?page=status">Lihat status langsung</a>
                     <?php endif; ?>
                 </div>
+                </div>
+                <?php if ($item !== null): ?>
+                    <img class="pr-hero-photo" src="<?= e(asset_url('products/' . $item['photos'][0][0])) ?>" width="900" height="1200" alt="<?= e('Ilustrasi ' . $item['name']) ?>">
+                <?php endif; ?>
             </div>
         </section>
         <?php $item === null ? render_products_list($products) : render_product_detail($item); ?>
@@ -115,17 +130,19 @@ function render_products_list(array $products): void
         <div class="lp-container pr-list">
             <?php foreach ($products as $key => $product): ?>
                 <article class="pr-product pr-product-<?= e($product['icon']) ?>">
-                    <span class="lp-icon lp-icon-lg lp-icon-<?= e($product['icon']) ?>"><?= landing_icon($product['icon']) ?></span>
+                    <img class="pr-cover" src="<?= e(asset_url('products/' . $product['photos'][0][0])) ?>" width="900" height="1200" loading="lazy" alt="<?= e('Ilustrasi ' . $product['name']) ?>">
                     <h2><a href="/?page=products&amp;item=<?= e($key) ?>"><?= e($product['name']) ?></a></h2>
                     <p><?= e($product['summary']) ?></p>
                     <h3>Sensor</h3>
                     <ul class="pr-chips">
                         <?php foreach ($product['groups']['Sensor'] as [$name]): ?><li><?= e($name) ?></li><?php endforeach; ?>
                     </ul>
+                    <p class="pr-from">Mulai dari <strong><?= e(products_rupiah($product['price'])) ?></strong></p>
                     <p class="pr-more"><?= array_sum(array_map('count', $product['groups'])) ?> komponen dan fitur <span>Lihat detail <?= landing_icon('arrow') ?></span></p>
                 </article>
             <?php endforeach; ?>
         </div>
+        <div class="lp-container"><p class="pr-note pr-note-list"><?= e(PRODUCTS_PHOTO_NOTE) ?></p></div>
     </section>
     <?php
 }
@@ -149,6 +166,16 @@ function render_product_detail(array $product): void
                     </li>
                 <?php endforeach; ?>
             </ol>
+            <h2 class="pr-title">Ilustrasi pemasangan</h2>
+            <p class="pr-note"><?= e(PRODUCTS_PHOTO_NOTE) ?></p>
+            <div class="pr-photos">
+                <?php foreach ($product['photos'] as [$file, $place]): ?>
+                    <figure>
+                        <img src="<?= e(asset_url('products/' . $file)) ?>" width="900" height="1200" loading="lazy" alt="<?= e('Ilustrasi ' . $product['name'] . ' di ' . $place) ?>">
+                        <figcaption><?= e($place) ?></figcaption>
+                    </figure>
+                <?php endforeach; ?>
+            </div>
             <?php foreach ($sections as $heading => $groups): ?>
                 <h2 class="pr-title"><?= e($heading) ?></h2>
                 <?php foreach ($groups as $group): ?>

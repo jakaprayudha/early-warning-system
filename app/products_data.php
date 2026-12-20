@@ -2,6 +2,8 @@
 declare(strict_types=1);
 
 // Katalog produk EWS (halaman ?page=products). Sumber: spreadsheet komponen EWS; tanpa catatan pembelian/pemasok.
+// Harga: harga e-Katalog per unit dalam rupiah, sebelum dan termasuk pajak (dicek 20 Des 2026).
+// Foto: [berkas di public/assets/products/, lokasi pada ilustrasi]; yang pertama dipakai sebagai sampul.
 // Baris item: [nama, tipe/keterangan, deskripsi]. Level: [kunci warna, nama, kondisi, deskripsi].
 function ews_products(): array
 {
@@ -11,6 +13,13 @@ function ews_products(): array
             'name' => 'EWS Cuaca Realtime',
             'summary' => 'Stasiun cuaca mandiri yang mengukur suhu, kelembapan, hujan, angin, dan tekanan udara, lalu memberi peringatan saat cuaca ekstrem.',
             'catalog' => 'https://katalog.inaproc.id/mebidang-berkah-solution/early-warning-system-ews-alat-pendeteksin-cuaca-realtime',
+            'price' => 44000000,
+            'price_tax' => 48840000,
+            'photos' => [
+                ['cuaca-karang-gading.webp', 'Desa Karang Gading, Labuhan Deli'],
+                ['cuaca-sibolangit.webp', 'Kantor Camat Sibolangit'],
+                ['cuaca-lubuk-pakam.webp', 'Kantor BPBD, Lubuk Pakam'],
+            ],
             'levels' => [
                 ['normal', 'Normal', 'Cuaca stabil', 'Kondisi cuaca stabil, tidak ada tindakan khusus.'],
                 ['watch', 'Waspada', 'Perubahan cuaca terdeteksi', 'Mulai terdeteksi perubahan cuaca, petugas memantau lebih ketat.'],
@@ -81,6 +90,15 @@ function ews_products(): array
             'name' => 'EWS Angin Puting Beliung',
             'summary' => 'Pendeteksi potensi puting beliung dari kombinasi kecepatan angin, arah angin, dan penurunan tekanan udara.',
             'catalog' => 'https://katalog.inaproc.id/mebidang-berkah-solution/early-warning-system-ews-alat-pendeteksi-tornado',
+            'price' => 44000000,
+            'price_tax' => 48840000,
+            'photos' => [
+                ['tornado-durin-tonggal.webp', 'Desa Durin Tonggal, Pancur Batu'],
+                ['tornado-jati-kesuma.webp', 'Desa Jati Kesuma, Namorambe'],
+                ['tornado-patumbak.webp', 'Desa Patumbak 1, Patumbak'],
+                ['tornado-paya-bakung.webp', 'Desa Paya Bakung, Hamparan Perak'],
+                ['tornado-sei-mencirim.webp', 'Desa Sei Mencirim, Sunggal'],
+            ],
             'levels' => [
                 ['watch', 'Waspada', 'Angin > 20 km/jam', 'Angin mulai kencang, petugas memantau lebih ketat.'],
                 ['alert', 'Siaga', 'Angin > 40 km/jam + tekanan turun', 'Angin kencang disertai penurunan tekanan; notifikasi dikirim dan alarm dapat aktif.'],
@@ -146,6 +164,12 @@ function ews_products(): array
             'name' => 'EWS Pasang Surut & Rob',
             'summary' => 'Pemantau tinggi muka air laut dengan sensor radar non-kontak untuk peringatan dini banjir rob di pantai dan muara.',
             'catalog' => 'https://katalog.inaproc.id/mebidang-berkah-solution/early-warning-system-ews-alat-pendeteksi-dini-pasang-surut-area-pantai-muara',
+            'price' => 61000000,
+            'price_tax' => 67710000,
+            'photos' => [
+                ['pasang-surut-paluh-kurau.webp', 'Desa Paluh Kurau, Hamparan Perak'],
+                ['pasang-surut-paluh-sibaji.webp', 'Desa Paluh Sibaji, Pantai Labu'],
+            ],
             'levels' => [
                 ['normal', 'Normal', 'Air stabil', 'Tinggi air dalam batas normal.'],
                 ['watch', 'Waspada', 'Pasang meningkat', 'Air pasang mulai naik, petugas memantau lebih ketat.'],
@@ -213,6 +237,14 @@ function ews_products(): array
             'name' => 'EWS Ketinggian Air Sungai',
             'summary' => 'Pemantau tinggi muka air sungai dengan peringatan bertingkat sebelum air meluap ke permukiman.',
             'catalog' => 'https://katalog.inaproc.id/mebidang-berkah-solution/early-warning-system-ews-alat-pendeteksi-dini-ketinggian-air-sungai-dengan-aplikasi-monitoring-realtime',
+            'price' => 44000000,
+            'price_tax' => 48840000,
+            'photos' => [
+                ['sungai-rumah-gerat.webp', 'Desa Rumah Gerat, Biru-Biru'],
+                ['sungai-tanjung-selamat.webp', 'Desa Tanjung Selamat, Sunggal'],
+                ['sungai-durin-serugun.webp', 'Desa Durin Serugun, Sibolangit'],
+                ['sungai-naga-timbul.webp', 'Desa Naga Timbul, Tanjung Morawa'],
+            ],
             'levels' => [
                 ['normal', 'Aman', 'Air normal', 'Tinggi air dalam batas normal.'],
                 ['watch', 'Waspada', 'Ketinggian meningkat', 'Air mulai naik, petugas memantau lebih ketat.'],
